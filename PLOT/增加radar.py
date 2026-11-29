@@ -539,8 +539,13 @@ def read_favor_csv(path, task_catalog):
 
 
 def baseline_csv_tasks(task_catalog):
-    return [task for task, row in task_catalog.items()
-            if row['scope'] == 'mental' or {'a', 'v', 'va'}.issubset(row['modalities'].split('|'))]
+    ordinary = [task for task, row in task_catalog.items()
+                if row['scope'] != 'mental' and {'a', 'v', 'va'}.issubset(row['modalities'].split('|'))]
+    mental_core = [task for task, row in task_catalog.items()
+                   if row['scope'] == 'mental' and row.get('mental_core') == '1']
+    mental_other = [task for task, row in task_catalog.items()
+                    if row['scope'] == 'mental' and row.get('mental_core') != '1']
+    return ordinary + mental_core + mental_other
 
 
 def baseline_run_cells(root, task_catalog, models, tasks):
@@ -606,6 +611,22 @@ def write_baseline_csv(path, tasks, values, task_catalog):
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def merge_override_csv(path, models, tasks, cells):
+    """Overlay completed results from an external CSV (e.g. pro6000) onto local cells."""
+    if not path.is_file():
+        return
+    labels = {baseline_series_label(*key, modality): key for key, modality in models.items()}
+    with path.open(encoding='utf-8-sig', newline='') as handle:
+        for row in csv.DictReader(handle):
+            key = labels.get((row.get('model') or '').strip())
+            if key is None:
+                continue
+            for task in tasks:
+                cleaned = remove_bold((row.get(task) or '').strip())
+                if cleaned and cleaned not in (BASELINE_UNSTARTED, BASELINE_INCOMPLETE):
+                    cells.setdefault(key, {})[task] = cleaned
 
 
 def export_baseline_csv(root, task_catalog, models, cells):
@@ -695,6 +716,7 @@ def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None
     result_csv = results_root / RESULT_CSV_NAME
     if refresh_results or not result_csv.exists():
         test_cells = baseline_run_cells(root, task_catalog, baselines, csv_tasks)
+        merge_override_csv(results_root / '对比模型结果pro6000.csv', baselines, csv_tasks, test_cells)
         export_baseline_csv(results_root, task_catalog, models, test_cells | favor_cells)
     metrics = read_baseline_csv(result_csv, task_catalog, models, favor_cells=favor_cells)
     if audio33_output is not None:
