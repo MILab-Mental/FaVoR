@@ -447,10 +447,12 @@ def baseline_metric(cell, task_type):
 
 
 def select_favor_va_routes(scores, task_catalog):
-    """Select each task by its radar metric, breaking ties in route order."""
+    """Select each task by its radar metric across all routes, breaking ties in route order."""
     winners = {}
     best = {}
-    for route in FAVOR_VA_ROUTES:
+    ordered_routes = [route for route in FAVOR_VA_ROUTES if route in scores]
+    ordered_routes.extend(route for route in scores if route not in ordered_routes)
+    for route in ordered_routes:
         for task, value in scores.get(route, {}).items():
             score = -value if task_catalog[task]['task_type'] == 'regression' else value
             if task not in best or score > best[task]:
@@ -490,7 +492,7 @@ def baseline_models():
 
 
 def read_favor_csv(path, task_catalog):
-    """Read validation triplets and select FaVoR VA's best clinical route per task."""
+    """Read validation triplets and select each model's best route per task across all rows."""
     models = {}
     cells = {}
     candidates = {}
@@ -505,30 +507,31 @@ def read_favor_csv(path, task_catalog):
             if not match or len(row) != len(header):
                 raise ValueError(f'Invalid validation row at {path}:{reader.line_num}')
             model, modality = match.groups()
-            route = row[1].strip()
+            route = row[1].strip() or f'row-{reader.line_num}'
             key = (model, modality if model == 'FaVoR' else 'validation')
             models[key] = modality
             values = {task: remove_bold(cell.strip()) for task, cell in zip(tasks, row[2:]) if cell.strip()}
-            if key == ('FaVoR', 'VA') and route in FAVOR_VA_ROUTES:
-                if route in candidates:
-                    raise ValueError(f'Duplicate FaVoR route {route} in {path}')
-                candidates[route] = {task: cell for task, cell in values.items() if task_catalog[task]['scope'] == 'mental'}
-                if route != 'total-best':
-                    continue
-                values = {task: cell for task, cell in values.items() if task_catalog[task]['scope'] != 'mental'}
-            cells.setdefault(key, {}).update(values)
+            route_map = candidates.setdefault(key, {})
+            if route in route_map:
+                raise ValueError(f'Duplicate route {route!r} for {key} in {path}')
+            route_map[route] = values
 
-    if candidates:
-        scores = {route: {task: score for task, cell in values.items()
-                          if (score := baseline_metric(cell, task_catalog[task]['task_type'])) is not None}
-                  for route, values in candidates.items()}
+    for key, route_map in candidates.items():
+        scores = {
+            route: {
+                task: score
+                for task, cell in values.items()
+                if (score := baseline_metric(cell, task_catalog[task]['task_type'])) is not None
+            }
+            for route, values in route_map.items()
+        }
         winners = select_favor_va_routes(scores, task_catalog)
-        combined = cells.setdefault(('FaVoR', 'VA'), {})
-        for values in candidates.values():
+        combined = cells.setdefault(key, {})
+        for values in route_map.values():
             for task, cell in values.items():
                 if cell == BASELINE_INCOMPLETE:
                     combined.setdefault(task, BASELINE_INCOMPLETE)
-        combined.update({task: candidates[route][task] for task, route in winners.items()})
+        combined.update({task: route_map[route][task] for task, route in winners.items()})
 
     ordered = {key: modality for key, modality in models.items() if key[0] != 'FaVoR'}
     for modality in ('V', 'A', 'VA'):
@@ -682,16 +685,67 @@ def baseline_task_label(row: dict[str, str]) -> str:
 
 
 def baseline_family_shades(family: str) -> list[str]:
-    """Alternate light and dark shades of the comparison chart's base color."""
-    primary = np.array(to_rgb(BASELINE_FAMILY_COLORS[family]))
-    secondary = .78 * primary
-    difference = primary - secondary
-    return [to_hex(shade) for shade in (
-        secondary, .60 * secondary, primary, .77 * secondary,
-        primary + .14 * (1 - primary), .49 * secondary,
-        secondary + .65 * difference, .69 * secondary,
-        secondary + .34 * difference, .85 * secondary, .93 * secondary,
-    )]
+    """High-contrast analogous hue palette within each modality family (for ALL-modality panels)."""
+    palettes = {
+        "V": [
+            "#C0392B", "#E65100", "#F39C12", "#B7950B", "#8E5A2B",
+            "#FF7043", "#922B21", "#D4AC0D", "#6E2C00", "#CA6F1E", "#A04000",
+        ],
+        "A": [
+            "#154360", "#2471A3", "#00838F", "#5DADE2", "#3949AB",
+            "#6A1B9A", "#1F618D", "#00ACC1", "#5C6BC0", "#8E44AD", "#2E4053",
+        ],
+        "VA": [
+            "#145A32", "#27AE60", "#6B8E23", "#1E8449", "#16A085",
+            "#52BE80", "#0B5345", "#9ACD32", "#2E7D32", "#45B39D",
+        ],
+    }
+    return palettes[family]
+
+
+SINGLE_MODALITY_PALETTE = [
+    "#1F77B4", "#E65100", "#2CA02C", "#D62728", "#6A1B9A",
+    "#00838F", "#8C564B", "#B7950B", "#154360", "#558B2F",
+    "#AD1457", "#3949AB", "#EF6C00", "#00695C", "#5D4037",
+]
+
+BASELINE_MARKERS = ("o", "s", "^", "v", "D", "P", "X", "<", ">", "h", "p")
+BASELINE_LINESTYLES = ("-", "--", "-.", ":")
+
+
+def build_spoke_scale(values: list[float], regression: bool, quantile_weight: float = 0.75):
+    """Build a strictly monotonic quantile-blended radial scale that decompresses dense clusters.
+
+    Returns (ticks_9, map_fn) where ticks_9 are the exact original-metric tick values for the 9
+    concentric rings (inner to outer) and map_fn(vals) maps raw metrics to radial fractions in [0, 1].
+    """
+    arr = np.asarray(values, dtype=float)
+    arr = arr[np.isfinite(arr)]
+    if arr.size == 0:
+        return None, None
+    directed = -arr if regression else arr
+    s_min, s_max = float(np.min(directed)), float(np.max(directed))
+    if s_max <= s_min:
+        return None, None
+
+    f_grid = np.linspace(0.0, 1.0, 201)
+    linear_grid = s_min + (s_max - s_min) * f_grid
+    if arr.size >= 4:
+        quant_grid = np.quantile(directed, f_grid)
+        # Convex combination guarantees strict monotonicity even with tied values.
+        s_grid = (1.0 - quantile_weight) * linear_grid + quantile_weight * quant_grid
+    else:
+        s_grid = linear_grid
+
+    ring_f = np.linspace(0.0, 1.0, 9)
+    ring_s = np.interp(ring_f, f_grid, s_grid)
+    ticks = -ring_s if regression else ring_s
+
+    def map_fn(raw_vals: np.ndarray) -> np.ndarray:
+        d = -raw_vals if regression else raw_vals
+        return np.interp(d, s_grid, f_grid, left=0.0, right=1.0)
+
+    return ticks, map_fn
 
 
 def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None, audio33_output: Path | None = None,
@@ -748,19 +802,26 @@ def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None
         return regression, rank
 
     rows.sort(key=task_order)
-    model_colors = {}
+    family_colors = {}
+    single_colors = {}
+    model_styles = {}
     for modality in ('V', 'A', 'VA'):
         shades = baseline_family_shades(modality)
-        names = dict.fromkeys(name for (name, _), model_mod in models.items()
-                              if model_mod == modality and name != 'FaVoR')
+        names = list(dict.fromkeys(name for (name, _), model_mod in models.items()
+                                   if model_mod == modality and name != 'FaVoR'))
         for i, name in enumerate(names):
-            model_colors[name] = shades[i % len(shades)]
-    markers={'V':'o', 'A':'s', 'VA':'D'}
-    opacities={'V':.85, 'A':.85, 'VA':1.0}
-    line_width = 1.1
-    legend_marker_size = 2.2
+            family_colors[name] = shades[i % len(shades)]
+            single_colors[name] = SINGLE_MODALITY_PALETTE[i % len(SINGLE_MODALITY_PALETTE)]
+            model_styles[name] = (BASELINE_MARKERS[i % len(BASELINE_MARKERS)],
+                                  BASELINE_LINESTYLES[i % len(BASELINE_LINESTYLES)])
+    opacities={'V':.88, 'A':.88, 'VA':.92}
+    line_width = 1.2
+    favor_line_width = 2.3
+    legend_marker_size = 3.6
     fig, axes=plt.subplots(3,4,figsize=(44,36),subplot_kw={'projection':'polar'})
-    fig.subplots_adjust(left=.025, right=.975, top=.96, bottom=.065, wspace=.14, hspace=.42)
+    fig.subplots_adjust(left=.025, right=.975, top=.952, bottom=.065, wspace=.14, hspace=.42)
+    fig.suptitle("Baseline & FaVoR Comparison Radar (Adaptive Quantile-Blended Scale per Spoke; Exact Metric Ticks Shown)",
+                 fontsize=20, fontweight='bold', y=.985, color='#222222')
     figures = [(fig, output)]
     panels = [(ax, scope, mod, mod == 'ALL' or (scope, mod) == ('nonmental', 'A'))
               for scope, panel_row in zip(('mental', 'mental_core', 'nonmental'), axes)
@@ -781,16 +842,15 @@ def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None
       if not n: continue
       theta=2*np.pi*np.arange(n)/n
       task_values = [[metrics[m,rt,metric_scope,t] for (m,rt),mo in models.items() if (mo==mod or mod=='ALL') and (m,rt,metric_scope,t) in metrics] for t in tasks]
-      lower=np.array([min(values,default=np.nan) for values in task_values])
-      upper=np.array([max(values,default=np.nan) for values in task_values])
-      span = upper - lower
       regression = np.array([task_types[task] == 'regression' for task in tasks])
+      spoke_scales = [build_spoke_scale(vals, bool(regression[i])) for i, vals in enumerate(task_values)]
+      has_any_scale = any(ticks is not None for ticks, _ in spoke_scales)
       ax.set_theta_offset(np.pi/2);ax.set_theta_direction(-1);ax.set_ylim(0,110);ax.set_xticks(theta);ax.set_xticklabels([]);ax.set_yticks(np.linspace(18,90,9));ax.set_yticklabels([]);ax.xaxis.grid(color='#AEB8C4',alpha=.25,lw=.55,ls='-');ax.yaxis.grid(color='#AEB8C4',alpha=.23,lw=.7,ls='-');ax.spines['polar'].set_visible(False)
       dense=np.linspace(0,2*np.pi,1000);ax.plot(dense,np.full_like(dense,90),color='#9FA5AD',lw=1,ls='-',alpha=.7)
-      # Each spoke has its own original metric scale; the direction respects the task type.
+      # Each spoke has its own adaptive quantile-blended metric scale; exact ticks are annotated per ring.
       for i,t in enumerate(tasks):
-       if not np.isfinite(lower[i]) or upper[i] <= lower[i]: continue
-       ticks = np.linspace(upper[i], lower[i], 9) if task_types[t]=='regression' else np.linspace(lower[i], upper[i], 9)
+       ticks, _ = spoke_scales[i]
+       if ticks is None: continue
        for radius,value in zip(np.linspace(18,90,9),ticks):
         label=f'{value:.3f}' if task_types[t]=='regression' else f'{value:.1f}'
         tangent_x, tangent_y = np.cos(theta[i]), -np.sin(theta[i])
@@ -808,29 +868,49 @@ def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None
        valid = np.isfinite(vals)
        has_results = valid.any()
        is_favor = model == 'FaVoR'
-       color = FAVOR_MODALITY_COLORS[mo] if is_favor else model_colors[model]
-       alpha = 1.0 if is_favor else opacities[mo]
+       is_da = route in ('scratch-pretrained', 'continued-pretrained')
+       if is_favor:
+        color = FAVOR_MODALITY_COLORS[mo]
+        marker = '*'
+        linestyle = '-'
+        lw = favor_line_width
+        alpha = 1.0
+        ms = 34
+        mfc = color
+       else:
+        color = family_colors[model] if mod == 'ALL' else single_colors[model]
+        base_marker, base_ls = model_styles[model]
+        marker = base_marker
+        linestyle = '--' if is_da else ('-' if base_ls == '--' else base_ls)
+        lw = line_width
+        alpha = opacities[mo]
+        ms = 14
+        mfc = 'white' if is_da else color
        if has_results:
-        fraction = np.divide(vals - lower, span, out=np.ones_like(vals), where=span > 0)
-        invert = regression & (span > 0)
-        fraction[invert] = 1 - fraction[invert]
+        fraction = np.full(n, np.nan)
+        for i in range(n):
+         if valid[i]:
+          _, map_fn = spoke_scales[i]
+          fraction[i] = 1.0 if map_fn is None else float(map_fn(vals[i]))
         radii = 18 + 72 * np.clip(fraction, 0, 1)
         if valid.all() and n >= 3:
-         ax.fill(theta, radii, color=color, alpha=.035, edgecolor='none', zorder=1)
+         ax.fill(theta, radii, color=color, alpha=.06 if is_favor else .025, edgecolor='none', zorder=1)
         for i in range(n):
          j = (i + 1) % n
          if valid[i] and valid[j]:
           ax.plot([theta[i], theta[i] + 2*np.pi/n], [radii[i], radii[j]], color=color,
-                  lw=line_width, alpha=alpha, linestyle='-', zorder=4 if is_favor else 2)
-        ax.scatter(theta[valid], radii[valid], s=10, marker=markers[mo],
-                   color=[color], alpha=alpha, edgecolor='white', linewidth=.25,
-                   zorder=6 if is_favor else 5)
+                  lw=lw, alpha=alpha, linestyle=linestyle, zorder=8 if is_favor else 3)
+        ax.scatter(theta[valid], radii[valid], s=ms, marker=marker,
+                   facecolors=mfc, edgecolors='white' if is_favor else color,
+                   alpha=alpha, linewidth=.5 if is_favor else .75,
+                   zorder=9 if is_favor else 5)
        handles = favor_handles if is_favor and mod == 'ALL' else handles_by_modality[mo]
        handles.append(
-           Line2D([0], [0], color=color, lw=line_width, alpha=alpha, linestyle='-',
-                  marker=markers[mo], markersize=legend_marker_size,
+           Line2D([0], [0], color=color, lw=lw, alpha=alpha, linestyle=linestyle,
+                  marker=marker, markersize=legend_marker_size + (1.6 if is_favor else 0),
                   label=baseline_series_label(model, route, mo),
-                  markerfacecolor=color if has_results else 'none')
+                  markerfacecolor=(mfc if has_results else 'none'),
+                  markeredgecolor=color)
        )
       for i, (angle, task) in enumerate(zip(theta, tasks)):
        label = baseline_task_label(task_catalog[task])
@@ -841,7 +921,7 @@ def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None
                color='#16723C' if regression[i] else '#A61B29', clip_on=False)
       scope_title = {'mental': 'Mental', 'mental_core': 'Mental Core', 'nonmental': 'Ordinary'}[scope]
       ax.set_title(scope_title+' · '+{'V':'Video','A':'Audio','VA':'Audio-video','ALL':'All modalities'}[mod]+f' ({n} tasks)',fontsize=18,pad=16,weight='bold')
-      if not np.isfinite(lower).any():
+      if not has_any_scale:
        ax.text(0, 0, 'No completed results', ha='center', va='center', fontsize=16, color='#888888')
       if mod == 'ALL':
        # Matplotlib fills legends column-first. Pad to keep each modality in one column.
