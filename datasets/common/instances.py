@@ -34,16 +34,19 @@ def sample_sentence_indices(group, count):
     return selected + [selected[-1]] * (count - len(selected))
 
 
-def combine_sentences(sentences, modality, instance_id):
+def combine_sentences(sentences, modality, instance_id, valid_count=None):
     """Add an explicit sentence axis, preserving each modality's inner views."""
     if modality == "audio-video":
         errors = [s['decode_error'] for s in sentences if 'decode_error' in s]
         if errors:
             return {'decode_error': dict(errors[0], instance_id=instance_id)}
         first = sentences[0]
+        n_total = len(sentences)
+        n_valid = n_total if valid_count is None else max(1, min(int(valid_count), n_total))
         return {
             'global': default_collate([s['global'] for s in sentences]),
             'local': [], 'label': first['label'],
+            'sentence_padding_mask': torch.arange(n_total) >= n_valid,
             'pair_id': instance_id, 'source_id': instance_id,
             'video_path': sentence_identity(first['video_path'])[0],
             'audio_path': sentence_identity(first['audio_path'])[0],
@@ -64,6 +67,8 @@ def collate_instance_va(samples):
     batch = {'global': default_collate([s['global'] for s in valid]),
              'local': {'video': torch.empty(len(valid), 0)},
              'label': torch.stack([s['label'] for s in valid]), 'skipped_samples': skipped}
+    if 'sentence_padding_mask' in valid[0]:
+        batch['sentence_padding_mask'] = torch.stack([s['sentence_padding_mask'] for s in valid])
     for key in ('pair_id', 'source_id', 'video_path', 'audio_path', 'sync_diagnostics'):
         batch[key] = [s[key] for s in valid]
     return batch
@@ -126,7 +131,8 @@ class SentenceInstanceDataset(Dataset):
         if self.training:
             selected = sample_sentence_indices(group, self.num_sentence)
             decoded = {i: self._sentence(i) for i in set(selected)}
-            return combine_sentences([decoded[i] for i in selected], self.modality, identity)
+            return combine_sentences([decoded[i] for i in selected], self.modality, identity,
+                                     valid_count=min(len(group), self.num_sentence))
         if self.eval_stride == -1:
             selected = sample_sentence_indices(group, self.num_sentence)
             decoded = {i: self._sentence(i) for i in set(selected)}
@@ -141,6 +147,7 @@ class SentenceInstanceDataset(Dataset):
                 return {'decode_error': dict(errors[0], instance_id=identity)}
         return {'sentences': sentences,
                 'windows': windows,
+                'valid_count': min(len(group), self.num_sentence),
                 'label': torch.as_tensor(self.labels[index]), 'instance_id': identity, 'modality': self.modality}
 
 
@@ -156,5 +163,6 @@ def instance_window_batches(sample):
     collate = collate_instance_va if sample['modality'] == 'audio-video' else default_collate
     for indices in sample['windows']:
         combined = combine_sentences([sample['sentences'][i] for i in indices],
-                                     sample['modality'], sample['instance_id'])
+                                     sample['modality'], sample['instance_id'],
+                                     valid_count=sample.get('valid_count'))
         yield collate([combined])

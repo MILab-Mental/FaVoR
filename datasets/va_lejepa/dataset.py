@@ -1,4 +1,7 @@
+import os
+import pickle
 import random
+import numpy as np
 import torch
 from torch.utils.data import Dataset, DataLoader
 from torch.utils.data.distributed import DistributedSampler
@@ -8,6 +11,41 @@ from .av_time_sampler import AVTimeSampler
 from .av_decoder import AVDecoder
 from .transforms import AVTransforms
 from .collate import collate_va_lejepa
+from .group_sampler import WeightedGroupDistributedSampler
+
+
+def _load_landmarks_for_indices(video_path, frame_indices, target_frames):
+    """Load (target_frames, 68, 2) float32 landmarks from sibling landmark/*.pkl if present."""
+    zeros = torch.zeros(target_frames, 68, 2, dtype=torch.float32)
+    if '/videos/' in video_path:
+        cand = video_path.replace('/videos/', '/landmark/', 1).rsplit('.', 1)[0] + '.pkl'
+    elif '/cncvs2/' in video_path:
+        cand = video_path.replace('/cncvs2/', '/landmark/', 1).rsplit('.', 1)[0] + '.pkl'
+    else:
+        return zeros, torch.tensor(False)
+    if not os.path.exists(cand):
+        return zeros, torch.tensor(False)
+    try:
+        with open(cand, 'rb') as handle:
+            raw = pickle.load(handle)
+        if not isinstance(raw, (list, tuple, np.ndarray)) or len(raw) < 1:
+            return zeros, torch.tensor(False)
+        idx = frame_indices.detach().cpu().numpy().clip(0, len(raw) - 1)
+        out = np.zeros((target_frames, 68, 2), dtype=np.float32)
+        valid_any = False
+        for t, src_i in enumerate(idx[:target_frames]):
+            item = raw[int(src_i)]
+            if item is None:
+                continue
+            arr = np.asarray(item, dtype=np.float32)
+            if arr.shape == (68, 2) and np.isfinite(arr).all():
+                out[t] = arr
+                valid_any = True
+        if not valid_any:
+            return zeros, torch.tensor(False)
+        return torch.from_numpy(out), torch.tensor(True)
+    except Exception:
+        return zeros, torch.tensor(False)
 
 
 class VALeJEPADataset(Dataset):
@@ -35,8 +73,12 @@ class VALeJEPADataset(Dataset):
             lambda path: iter_manifest(path, root=roots[str(path)], source_pattern=cfg.get('source_pattern')),
             kind='va-lejepa', options=dict(roots=roots, source_pattern=cfg.get('source_pattern')),
             unique_key='pair_id')
-        self.sampler = AVTimeSampler(cfg.get('global_seconds', 6), cfg.get('local_seconds', 2), cfg.get('local_views', 4), training,
-            cfg.get('short_policy', 'zero_pad'), cfg.get('minimum_seconds', .1))
+        self.sampler = AVTimeSampler(
+            cfg.get('global_seconds', 6), cfg.get('local_seconds', 2), cfg.get('local_views', 4), training,
+            cfg.get('short_policy', 'zero_pad'), cfg.get('minimum_seconds', .1),
+            adaptive_local=bool(cfg.get('adaptive_local', False)),
+        )
+        self.load_landmarks = bool(cfg.get('load_landmarks', False))
         fps = float(cfg.get('video_fps', 8))
         if any(abs(cfg.get(f'video_frames_{mode}', default) - cfg.get(f'{mode}_seconds', seconds) * fps) > 1e-6
                for mode, default, seconds in (('global', 48, 6), ('local', 16, 2))):
@@ -63,8 +105,8 @@ class VALeJEPADataset(Dataset):
         try:
             decoder = self.decoder_factory(row, int(self.cfg.get('sample_rate', 16000)), self.cfg.get('sync', {}))
             global_interval, local_intervals = self.sampler(decoder.video_duration, decoder.audio_duration)
-            global_view = self._decode_view(decoder, global_interval, local=False)
-            locals_ = [self._decode_view(decoder, interval, local=True) for interval in local_intervals]
+            global_view = self._decode_view(decoder, global_interval, local=False, video_path=row['video_path'])
+            locals_ = [self._decode_view(decoder, interval, local=True, video_path=row['video_path']) for interval in local_intervals]
             all_views = [global_view, *locals_]
             diagnostics = dict(decoder.diagnostics,
                 padded=any(bool(v['video_padding_mask'].any() or v['audio_padding_mask'].any()) for v in all_views),
@@ -80,16 +122,13 @@ class VALeJEPADataset(Dataset):
                     'reason': f'{type(error).__name__}: {error}'}}
             raise RuntimeError(f'paired decode failed pair_id={row["pair_id"]} source_id={row["source_id"]}: {error}') from error
 
-    def _decode_view(self, decoder, interval, local=False):
+    def _decode_view(self, decoder, interval, local=False, video_path=''):
         import math
         import torch.nn.functional as F
         mode = 'local' if local else 'global'
         seconds = float(self.cfg.get(f'{mode}_seconds', 2 if local else 6))
         target_frames = int(self.cfg.get(f'video_frames_{mode}', 16 if local else 48))
         duration = interval[1] - interval[0]
-        # For short clips, use as many distinct source frames as available up
-        # to the target size; pad only when the source has fewer frames.
-        # Full-length clips retain the configured FPS cap.
         source_fps = float(getattr(decoder, 'fps', self.cfg.get('video_fps', 8)))
         use_source_fps = bool(self.cfg.get('short_video_full_frames', False)) and duration < seconds
         sampling_fps = source_fps if use_source_fps else min(float(self.cfg.get('video_fps', 8)), source_fps)
@@ -99,7 +138,6 @@ class VALeJEPADataset(Dataset):
         target_samples = round(seconds * int(self.cfg.get('sample_rate', 16000)))
         if length > target_samples:
             raise ValueError('decoded audio exceeds configured view length')
-        # Pad AFTER augmentation/normalization, so padding is exactly zero.
         view['video'] = F.pad(view['video'], (0, 0, 0, 0, 0, target_frames - frames))
         view['audio'] = F.pad(view['audio'], (0, target_samples - length))
         view['video_lengths'] = torch.tensor(frames)
@@ -107,6 +145,10 @@ class VALeJEPADataset(Dataset):
         view['audio_padding_mask'] = torch.arange(target_samples) >= length
         for key in ('video_frame_times', 'video_frame_indices'):
             view[key] = F.pad(view[key], (0, target_frames - frames))
+        if self.load_landmarks and not local:
+            lmk, has_lmk = _load_landmarks_for_indices(video_path, view['video_frame_indices'][:frames], target_frames)
+            view['landmarks'] = lmk
+            view['has_landmark'] = has_lmk
         if frames < target_frames:
             last_time = view['video_frame_times'][frames - 1]
             end_time = view['end_time'].to(dtype=view['video_frame_times'].dtype)
@@ -118,7 +160,15 @@ class VALeJEPADataset(Dataset):
 
 def make_va_lejepa_loader(cfg, rank=0, world_size=1):
     dataset = VALeJEPADataset(cfg)
-    sampler = DistributedSampler(dataset, num_replicas=world_size, rank=rank, shuffle=True, seed=int(cfg.get('seed', 0)))
+    group_cfg = cfg.get('group_sampling')
+    if isinstance(group_cfg, dict) and group_cfg.get('enabled', False):
+        sampler = WeightedGroupDistributedSampler(
+            dataset, num_replicas=world_size, rank=rank, seed=int(cfg.get('seed', 0)), cfg=group_cfg,
+        )
+    else:
+        sampler = DistributedSampler(dataset, num_replicas=world_size, rank=rank, shuffle=True, seed=int(cfg.get('seed', 0)))
+    workers = int(cfg.get('num_workers', 4))
+    extra = dict(persistent_workers=True, prefetch_factor=int(cfg.get('prefetch_factor', 4))) if workers > 0 else {}
     loader = DataLoader(dataset, batch_size=int(cfg.get('batch_size', 1)), sampler=sampler,
-        num_workers=int(cfg.get('num_workers', 4)), pin_memory=True, drop_last=True, collate_fn=collate_va_lejepa)
+        num_workers=workers, pin_memory=True, drop_last=True, collate_fn=collate_va_lejepa, **extra)
     return dataset, loader, sampler

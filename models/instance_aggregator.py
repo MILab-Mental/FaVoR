@@ -7,19 +7,62 @@ class InstanceAggregator(nn.Module):
     def __init__(self, feature_dim, cfg):
         super().__init__()
         self.pooling = cfg.get('pooling', 'attention')
-        if self.pooling not in {'mean', 'attention'}:
-            raise ValueError('model.instance_aggregator.pooling must be mean or attention')
-        if self.pooling == 'attention':
+        if self.pooling not in {'mean', 'attention', 'transformer_stats'}:
+            raise ValueError('model.instance_aggregator.pooling must be mean, attention, or transformer_stats')
+        if self.pooling in {'attention', 'transformer_stats'}:
             hidden = int(cfg.get('hidden_dim', 256))
             self.attention = nn.Sequential(nn.Linear(feature_dim, hidden), nn.Tanh(),
                 nn.Dropout(float(cfg.get('dropout', 0))), nn.Linear(hidden, 1))
+        if self.pooling == 'transformer_stats':
+            depth = int(cfg.get('depth', 2))
+            nhead = int(cfg.get('nhead', 8))
+            drop = float(cfg.get('dropout', 0.2))
+            layer = nn.TransformerEncoderLayer(
+                feature_dim, nhead, dim_feedforward=feature_dim * 2,
+                dropout=drop, batch_first=True, norm_first=True, activation='gelu',
+            )
+            self.encoder = nn.TransformerEncoder(layer, depth, enable_nested_tensor=False)
+            self.stats_proj = nn.Sequential(nn.LayerNorm(feature_dim * 3), nn.Linear(feature_dim * 3, feature_dim))
 
-    def forward(self, features):
+    def forward(self, features, padding_mask=None):
         if features.ndim != 3 or features.shape[1] < 1:
             raise ValueError('instance features must be [B,N,feature] with N >= 1')
+        pad = None
+        if padding_mask is not None:
+            pad = padding_mask.to(device=features.device, dtype=torch.bool)
+            if pad.shape != features.shape[:2]:
+                raise ValueError(f'padding_mask must be {tuple(features.shape[:2])}, got {tuple(pad.shape)}')
+            all_pad = pad.all(dim=1)
+            if bool(all_pad.any()):
+                pad = pad.clone()
+                pad[all_pad, 0] = False
         if self.pooling == 'mean':
-            return features.mean(1)
-        weights = self.attention(features).float().softmax(dim=1).to(features.dtype)
+            if pad is None:
+                return features.mean(1)
+            valid = (~pad).to(features.dtype).unsqueeze(-1)
+            return (features * valid).sum(1) / valid.sum(1).clamp_min(1.0)
+        if self.pooling == 'transformer_stats':
+            h = self.encoder(features, src_key_padding_mask=pad) if pad is not None else self.encoder(features)
+            logits = self.attention(h).float()
+            if pad is not None:
+                logits = logits.masked_fill(pad[..., None], -1e9)
+            weights = logits.softmax(dim=1).to(h.dtype)
+            att_p = (weights * h).sum(1)
+            if pad is None:
+                max_p = h.max(dim=1).values
+                std_p = h.float().std(dim=1, unbiased=False).to(h.dtype) if h.shape[1] > 1 else torch.zeros_like(att_p)
+            else:
+                max_p = h.masked_fill(pad[..., None], -1e9).max(dim=1).values
+                valid_f = (~pad).float().unsqueeze(-1)
+                n_valid = valid_f.sum(1)
+                mean_h = (h.float() * valid_f).sum(1, keepdim=True) / n_valid.unsqueeze(1).clamp_min(1.0)
+                var_h = ((h.float() - mean_h).square() * valid_f).sum(1) / n_valid.clamp_min(1.0)
+                std_p = torch.where(n_valid > 1.0, (var_h + 1e-12).sqrt(), torch.zeros_like(var_h)).to(h.dtype)
+            return self.stats_proj(torch.cat((att_p, max_p, std_p), dim=-1))
+        logits = self.attention(features).float()
+        if pad is not None:
+            logits = logits.masked_fill(pad[..., None], -1e9)
+        weights = logits.softmax(dim=1).to(features.dtype)
         return (weights * features).sum(1)
 
 

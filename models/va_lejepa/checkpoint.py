@@ -116,7 +116,11 @@ def load_checkpoint(path, model, optimizer=None, scaler=None, ema=None, *, allow
     if checkpoint.get('schema') != SCHEMA:
         raise ValueError('not a VA-LeJEPA checkpoint')
     raw = model.module if hasattr(model, 'module') else model
+    va = raw.va if hasattr(raw, 'va') else raw
     state = strip_ddp(checkpoint['model'])
+    if len(va.loss_projectors) == 0:
+        state = {k: v for k, v in state.items()
+                 if not (k.startswith('loss_projectors.') or k.startswith('va.loss_projectors.'))}
     if allow_new_branches:
         target = raw.state_dict()
         # Selected existing branches must load completely; new ones alone may be absent.
@@ -132,7 +136,6 @@ def load_checkpoint(path, model, optimizer=None, scaler=None, ema=None, *, allow
         state = {**{k: target[k] for k in allowed}, **state}
         LOGGER.info('new randomly initialized VA branches: %s', sorted(selected - available))
     raw.load_state_dict(state, strict=True)
-    va = raw.va if hasattr(raw, 'va') else raw
     va.initialization_report = checkpoint.get('initialization_report', {})
     for instance, key in ((optimizer, 'optimizer'), (scaler, 'scaler'), (ema, 'ema')):
         if instance is not None:

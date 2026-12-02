@@ -3,9 +3,86 @@ import os
 import shlex
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_va14_two_gpu_plan_balances_finish_times():
+    from utils import queue_va14 as queue
+
+    rows = queue.task_rows()
+    gpus = [queue.GPU(str(i), str(i), "PRO 6000", 96, 96) for i in range(2)]
+    plans, ends, blocked = queue.schedule(rows, gpus, {}, {})
+    assert not blocked
+    assert sorted(task for plan in plans.values() for task, _, _ in plan) == sorted(rows)
+    assert max(ends.values()) - min(ends.values()) < 1
+
+
+def test_va14_free_gpu_can_take_a_job_planned_on_a_busy_gpu():
+    from utils import queue_va14 as queue
+
+    ready = queue.GPU("2", "2", "small", 32, 32, 0.2)
+    busy = [queue.GPU(str(i), str(i), "large", 96, 96) for i in range(2)]
+    tasks = ("RAVDESS-emotion", "RESULT-total")
+    rows = {task: queue.task_rows()[task] for task in tasks}
+    locked = {"RESULT-total": (3, False)}
+    plans, _, _ = queue.schedule(rows, [ready, *busy], locked, {}, available_at={"0": 5, "1": 5})
+    assert not plans[ready.id]
+    picked = queue.ready_assignments([ready], plans, rows, locked, {})
+    assert picked[ready.id][0] == "RAVDESS-emotion"
+
+
+def test_va14_resume_enables_checkpointing_when_saved_batch_fits_smaller_gpu():
+    from utils import queue_va14 as queue
+
+    small = queue.GPU("0", "gpu0", "small", 64, 64)
+    large = queue.GPU("1", "gpu1", "large", 96, 96)
+    assert queue.recipe_for("clip", small, locked=(24, False)) == (24, True)
+    assert queue.recipe_for("clip", large, locked=(24, False)) == (24, False)
+
+
+def test_va14_dispatch_frees_flexible_task_for_smaller_gpu():
+    from utils import queue_va14 as queue
+
+    large = queue.GPU("0", "0", "large", 96, 96)
+    small = queue.GPU("1", "1", "small", 24, 24)
+    tasks = ("RAVDESS-emotion", "RESULT-total")
+    rows = {task: queue.task_rows()[task] for task in tasks}
+    plans = {large.id: [(tasks[0], (24, False), 74), (tasks[1], (3, False), 341)], small.id: []}
+    picked = queue.ready_assignments([large, small], plans, rows, {}, {})
+    assert picked[large.id][0] == "RESULT-total"
+    assert picked[small.id][0] == "RAVDESS-emotion"
+
+
+def test_va14_dispatch_uses_free_memory_on_an_occupied_gpu(monkeypatch):
+    from utils import queue_va14 as queue
+
+    cards = [queue.GPU("0", "gpu0", "occupied", 96, 85.75),
+             queue.GPU("1", "gpu1", "warmup", 96, 88)]
+    monkeypatch.setattr(queue, "detected_gpus", lambda: cards)
+    monkeypatch.setattr(queue, "smi", lambda *_: [("gpu0", "99", "10240"), ("gpu1", "100", "8192")])
+    monkeypatch.setattr(queue, "queue_owner", lambda pid, jobs: pid if pid in jobs else None)
+    running = queue.TrainingJob(cards[1], SimpleNamespace(pid=100), 86)
+    first, second = queue.available_gpus(cards, {"RESULT-total": running})
+    assert first.free == 85.75
+    assert queue.recipe_for("clip", first, batch_size=24) == (24, True)
+    assert second.free == 10
+    assert queue.recipe_for("instance", second) is None
+
+
+def test_va14_allows_another_job_after_reserving_an_active_jobs_peak(monkeypatch):
+    from utils import queue_va14 as queue
+
+    card = queue.GPU("0", "gpu0", "shared", 96, 80)
+    monkeypatch.setattr(queue, "detected_gpus", lambda: [card])
+    monkeypatch.setattr(queue, "smi", lambda *_: [("gpu0", "100", "6144")])
+    monkeypatch.setattr(queue, "queue_owner", lambda pid, _: pid)
+    recipe = (24, True)
+    running = queue.TrainingJob(card, SimpleNamespace(pid=100), queue.peak_gib("clip", *recipe))
+    shared, = queue.available_gpus([card], {"EmotionTalk-emotion": running})
+    assert queue.recipe_for("clip", shared, batch_size=24) == recipe
 
 
 def test_nonmental_tasks_use_single_sentence_profile():

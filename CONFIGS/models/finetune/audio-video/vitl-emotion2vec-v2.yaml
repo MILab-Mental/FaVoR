@@ -1,0 +1,80 @@
+# FaVoR-VA v2 model: read-only multi-layer taps + dynamic spatial/VAD queries + BiCrossBottleneckFusion.
+model:
+  video:
+    name: vit_large
+    patch_size: 16
+    tubelet_size: 1
+    token_drop_rate: 0.0
+    attn_mode: block_causal
+    use_rope: true
+    use_sdpa: true
+    use_activation_checkpointing: false
+    init_source: vjepa
+    weight_source: encoder
+    vjepa_checkpoint: /home/data/sdd/mental/OUTPUTS/pretrain_v/vitl16/FaVoR-112px-48f/e5.pt
+  audio:
+    backbone:
+      mode: emotion2vec
+      conv_pos_depth: 5
+      conv_pos_width: 95
+      conv_pos_groups: 16
+      prenet_depth: 4
+      num_extra_tokens: 10
+      learned_alibi_scale: false
+    extractor:
+      conv_layers:
+      - [512, 10, 5]
+      - [512, 3, 2]
+      - [512, 3, 2]
+      - [512, 3, 2]
+      - [512, 3, 2]
+      - [512, 2, 2]
+      - [512, 2, 2]
+      mode: layer_norm
+      conv_bias: false
+      dropout: 0.0
+    encoder:
+      depth: 8
+      d_model: 1024
+      nhead: 16
+      dim_feedforward: 4096
+      dropout: 0.0
+      attention_dropout: 0.0
+      activation_dropout: 0.0
+      post_mlp_dropout: 0.0
+      qkv_bias: true
+      layer_norm_first: false
+      norm_eps: 1.0e-06
+      ffn_targets: true
+    pooling:
+      type: extra_token
+      index: 0
+    init_source: emotion2vec
+    weight_source: encoder
+    emotion2vec_checkpoint: CKPT/emotion2vec_plus_large/model.pt
+  audio_gradient_checkpointing: false
+  fusion:
+    enabled: [feature]
+    bridge: bicross_bottleneck
+    common_dim: 768
+    projection_dim: 256
+    projector_hidden_dim: 2048
+    modality_embedding: true
+    temporal_embedding: sincos
+    fuse_token: true
+    input_adapter:
+      video_out_layers: [7, 11, 15, 19, 23]
+      audio_out_layers: [0, 2, 4, 6, 8]
+      video_queries: 4
+      audio_queries: 2
+      spatial_nhead: 8
+      use_dynamic_delta: true
+      use_spatial_prior: true
+      use_vad_bias: true
+    feature:
+      depth: 4
+      nhead: 12
+      num_latents: 8
+      use_av_sync: true
+      loss_weight: 1.0
+      gradient_checkpointing: false

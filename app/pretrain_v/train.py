@@ -614,6 +614,8 @@ def main(args):
                 save_every_file = f"e{epoch}.pt"
                 save_every_path = os.path.join(folder, save_every_file)
                 save_checkpoint(epoch + 1, save_every_path)
+                from utils.pretrain_metric_eval import run_pretrain_metric_eval
+                run_pretrain_metric_eval(encoder, "video", args, folder, f"e{epoch}", device, rank=rank, world_size=world_size)
 
             # -- best checkpoint by epoch-average loss (kept in every run)
             loss_avg = loss_meter.avg

@@ -331,10 +331,13 @@ def main(args):
                     raise FloatingPointError(f"non-finite AUDIO-LeJEPA loss: {row['loss']}")
                 started = time.perf_counter()
                 samples_since_log = 0
-            if is_main and save_every > 0 and step % save_every == 0:
-                save_checkpoint(latest_path, model, optimizer, scaler, ema, step, epoch, args)
-                save_checkpoint(folder / f"step-{step}.pt", model, optimizer, scaler, ema, step, epoch, args)
-                _write_curve(history_path, folder / "logs" / "metrics_curves.png")
+            if save_every > 0 and step % save_every == 0:
+                if is_main:
+                    save_checkpoint(latest_path, model, optimizer, scaler, ema, step, epoch, args)
+                    save_checkpoint(folder / f"step-{step}.pt", model, optimizer, scaler, ema, step, epoch, args)
+                    _write_curve(history_path, folder / "logs" / "metrics_curves.png")
+                from utils.pretrain_metric_eval import run_pretrain_metric_eval
+                run_pretrain_metric_eval(model, "audio", args, folder, f"step-{step}", device, rank=rank, world_size=world_size)
             if step >= total_steps:
                 break
         epoch += 1

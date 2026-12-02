@@ -13,8 +13,10 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from app.pretrain_audio_lejepa.train import _state, _unwrap, _schedule, _reduce, _append_csv, _trim_history
 from datasets.va_lejepa import make_va_lejepa_loader, to_device, synchronize_training_batch
 from models.va_lejepa import build_va_lejepa, VABranchLoss, save_checkpoint, load_checkpoint
+from models.va_lejepa.pretrain_v2 import VABranchLossV2, GPUTeacherEMA
 from models.video_lejepa import ModelEMA, embedding_statistics
 from utils.step_timing import StepTiming
+from utils.pretrain_metric_eval import run_pretrain_metric_eval
 
 LOGGER = logging.getLogger(__name__)
 
@@ -44,7 +46,10 @@ def _optimizer(model, cfg):
         lr = float(cfg.get(lr_keys[family], cfg.get('lr_new', 1.5e-4)))
         groups.append(dict(params=parameters, lr=lr, base_lr=lr, weight_decay=0 if no_decay else float(cfg.get('weight_decay', .04)),
                            group_name=family + ('_no_decay' if no_decay else '_decay')))
-    return torch.optim.AdamW(groups, betas=tuple(cfg.get('betas', (.9, .98))), eps=float(cfg.get('eps', 1e-8)))
+    return torch.optim.AdamW(
+        groups, betas=tuple(cfg.get('betas', (.9, .98))), eps=float(cfg.get('eps', 1e-8)),
+        fused=torch.cuda.is_available(),
+    )
 
 
 def _rng_state():
@@ -71,6 +76,22 @@ def _save_all(path, model, optimizer, scaler, ema, step, epoch, config, batch_of
     if rank == 0:
         save_checkpoint(path, model, optimizer, scaler, ema, step, epoch, config, rng_states=states,
                         batch_offset=batch_offset, world_size=world, **extra)
+
+
+def _schedule_va(optimizer, step, cfg, freeze_until=0):
+    _schedule(optimizer, step, cfg)
+    if freeze_until <= 0:
+        return
+    enc_warmup = int(cfg.get('encoder_warmup_steps', cfg.get('warmup_steps', 0)))
+    for group in optimizer.param_groups:
+        gn = str(group.get('group_name', ''))
+        is_enc = group.get('family') in {'video', 'audio'} or gn.startswith('video') or gn.startswith('audio')
+        if not is_enc:
+            continue
+        if step < freeze_until:
+            group['lr'] = 0.0
+        elif enc_warmup > 0 and (step - freeze_until) < enc_warmup:
+            group['lr'] *= (step - freeze_until + 1) / enc_warmup
 
 
 def _grad_norm(parameters):
@@ -112,29 +133,76 @@ def main(args):
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
     if device.type == 'cuda':
         torch.cuda.set_device(device)
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
     folder = Path(args['folder'])
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'logs').mkdir(exist_ok=True)
     history = folder / 'logs/history.csv'
     resume = meta.get('read_checkpoint') or (folder / 'latest.pt' if meta.get('auto_resume', True) and (folder / 'latest.pt').exists() else None)
-    model = build_va_lejepa(args['model'], args['data'], initialize=not resume and (not distributed or rank == 0)).to(device)
+    need_init_anchor = (
+        args.get('model', {}).get('fusion', {}).get('bridge') == 'bicross_bottleneck'
+        and float(args.get('loss', {}).get('w_anc', 0.0)) > 0
+    )
+    model = build_va_lejepa(
+        args['model'], args['data'],
+        initialize=(not resume or need_init_anchor) and (not distributed or rank == 0),
+    ).to(device)
+    is_v2 = raw_bridge = (getattr(model, 'bridge', 'concat_transformer') == 'bicross_bottleneck')
     if distributed:
         # Broadcast before EMA initialization so every rank shadows identical weights.
-        model = DDP(model, device_ids=[0] if device.type == 'cuda' else None)
+        model = DDP(model, device_ids=[0] if device.type == 'cuda' else None, find_unused_parameters=is_v2)
     raw = _unwrap(model)
-    optimizer = _optimizer(raw, opt)
+    if float(opt.get('llrd', 1.0)) < 1.0:
+        from app.finetune_va.train import _llrd_optimizer
+        optimizer = _llrd_optimizer(raw, opt)
+    else:
+        optimizer = _optimizer(raw, opt)
     dtype = str(meta.get('dtype', 'bfloat16'))
     mixed = device.type == 'cuda' and dtype in {'bfloat16', 'float16'}
     amp_dtype = torch.bfloat16 if dtype == 'bfloat16' else torch.float16
     scaler = torch.amp.GradScaler('cuda', enabled=mixed and dtype == 'float16')
     ema_cfg = args.get('ema', {})
-    ema = ModelEMA(raw, decay=float(ema_cfg.get('decay', .9999)), update_every=int(ema_cfg.get('update_every', 32)),
-                   device=ema_cfg.get('device', 'cpu')) if ema_cfg.get('enabled', True) else None
-    criterion = VABranchLoss(raw, args.get('loss', {})).to(device)
+    loss_cfg = args.get('loss', {})
+    pretrain_cfg = args.get('pretrain_v2', {})
+    ema = None
+    gpu_teacher = None
+    init_encoders = None
+    if is_v2:
+        criterion = VABranchLossV2(loss_cfg).to(device)
+        if ema_cfg.get('enabled', True):
+            gpu_teacher = GPUTeacherEMA(
+                raw, decay_start=float(ema_cfg.get('decay_start', 0.996)),
+                decay_end=float(ema_cfg.get('decay_end', 0.9995)),
+            )
+        if float(loss_cfg.get('w_anc', 0.0)) > 0:
+            import copy
+            iv = copy.deepcopy(raw.video_encoder).eval().requires_grad_(False)
+            ia = copy.deepcopy(raw.audio_encoder).eval().requires_grad_(False)
+            if mixed:
+                iv, ia = iv.to(dtype=amp_dtype), ia.to(dtype=amp_dtype)
+            init_encoders = (iv, ia)
+    else:
+        ema = ModelEMA(raw, decay=float(ema_cfg.get('decay', .9999)), update_every=int(ema_cfg.get('update_every', 32)),
+                       device=ema_cfg.get('device', 'cpu')) if ema_cfg.get('enabled', True) else None
+        criterion = VABranchLoss(raw, loss_cfg).to(device)
+    freeze_until = int(opt.get('freeze_encoders_until_step', 0))
+    freeze_audio_cnn = bool(opt.get('freeze_audio_cnn', True))
+    anchor_every = max(1, int(pretrain_cfg.get('anchor_every', 2)))
+    base_req_grad = {name: param.requires_grad for name, param in raw.named_parameters()}
+    opt_params = [param for group in optimizer.param_groups for param in group['params']]
     step = epoch = offset = 0
     pending_rng = None
     if resume:
         checkpoint = load_checkpoint(resume, raw, optimizer, scaler, ema)
+        if gpu_teacher is not None:
+            ema_blob = checkpoint.get('ema')
+            if isinstance(ema_blob, dict) and ('shadow' in ema_blob or 'teacher' in ema_blob):
+                gpu_teacher.load_state_dict(ema_blob)
+            else:
+                gpu_teacher.teacher.load_state_dict(raw.state_dict(), strict=True)
+            gpu_teacher.teacher.eval().requires_grad_(False)
         if checkpoint.get('world_size', world) != world:
             raise ValueError('full resume requires unchanged world size')
         step, epoch, offset = int(checkpoint['step']), int(checkpoint['epoch']), int(checkpoint.get('batch_offset', 0))
@@ -178,8 +246,14 @@ def main(args):
     while step < stop_step:
         sampler.set_epoch(epoch)
         loader.dataset.epoch = epoch
+        fast_skip = offset > 0 and hasattr(sampler, 'set_start_index')
+        if fast_skip:
+            sampler.set_start_index(offset * int(data_cfg['batch_size']))
+        elif hasattr(sampler, 'set_start_index'):
+            sampler.set_start_index(0)
         attempted_batches = processed_batches = 0
-        for batch_index, batch in enumerate(timing.batches(loader) if timing.enabled else loader):
+        start_idx = offset if fast_skip else 0
+        for batch_index, batch in enumerate(timing.batches(loader) if timing.enabled else loader, start=start_idx):
             if batch_index < offset:
                 continue
             if pending_rng is not None:
@@ -202,10 +276,32 @@ def main(args):
             sync = model.no_sync() if distributed and not should_step else nullcontext()
             if device.type == 'cuda':
                 torch.cuda.reset_peak_memory_stats(device)
+            encoders_frozen = is_v2 and step < freeze_until
+            if is_v2:
+                for name, param in raw.named_parameters():
+                    if name.startswith('video_encoder.'):
+                        param.requires_grad = base_req_grad[name] and (not encoders_frozen)
+                    elif name.startswith('audio_encoder.'):
+                        is_cnn = freeze_audio_cnn and name.startswith('audio_encoder.backbone.feature_extractor.')
+                        param.requires_grad = base_req_grad[name] and (not encoders_frozen) and (not is_cnn)
+                if encoders_frozen:
+                    raw.video_encoder.eval()
+                    raw.audio_encoder.eval()
+                else:
+                    raw.video_encoder.train()
+                    raw.audio_encoder.train()
+            use_anc = (init_encoders if (is_v2 and not encoders_frozen and init_encoders is not None and ((step + 1) % anchor_every == 0)) else None)
             with sync:
                 with torch.autocast(device.type, dtype=amp_dtype, enabled=mixed):
                     with timing.phase('forward'):
-                        output = model(batch, timing=timing) if timing.enabled else model(batch)
+                        if is_v2:
+                            output = model(
+                                batch, timing=timing if timing.enabled else None,
+                                teacher_model=gpu_teacher.teacher if gpu_teacher is not None else None,
+                                init_encoders=use_anc, pretrain_cfg=pretrain_cfg,
+                            )
+                        else:
+                            output = model(batch, timing=timing) if timing.enabled else model(batch)
                     with timing.phase('loss'):
                         losses = criterion(output)
                 forward_peak = torch.cuda.max_memory_allocated(device) if device.type == 'cuda' else 0
@@ -219,12 +315,12 @@ def main(args):
             if not should_step:
                 continue
             with timing.phase('grad_stats_clip'):
-                _schedule(optimizer, step, opt)
+                _schedule_va(optimizer, step, opt, freeze_until=freeze_until if is_v2 else 0)
                 scaler.unscale_(optimizer)
                 norms = {family + '_grad_norm': _grad_norm(module.parameters()).to(device) for family, module in
                          [('video', raw.video_encoder), ('audio', raw.audio_encoder), ('fusion', raw.fusion_adapters)]}
                 norms.update({mode + '_grad_norm': _grad_norm(raw.fusion_adapters[mode].parameters()).to(device) for mode in raw.enabled_modes})
-                norm = torch.nn.utils.clip_grad_norm_(raw.parameters(), float(opt.get('clip_grad_norm', 1)))
+                norm = torch.nn.utils.clip_grad_norm_(opt_params, float(opt.get('clip_grad_norm', 1)))
             with timing.phase('optimizer'):
                 old_scale = scaler.get_scale()
                 scaler.step(optimizer)
@@ -234,7 +330,9 @@ def main(args):
                 continue
             step += 1
             with timing.phase('ema'):
-                if ema:
+                if gpu_teacher is not None:
+                    gpu_teacher.update(raw, step, total)
+                elif ema:
                     ema.update(raw, step)
             with timing.phase('logging'):
                 log_every = max(1, int(meta.get('log_every_steps', 50)))
@@ -245,10 +343,15 @@ def main(args):
                         skipped_batches=skipped_batches)
                     row = dict(step=step, epoch=epoch, loss=_reduce(losses['loss']), grad_norm=_reduce(norm),
                                **{key: _reduce(value) for key, value in norms.items()})
-                    for mode, values in losses['branches'].items():
-                        row.update({f'{mode}_{key}': _reduce(value) for key, value in values.items()})
-                        embeddings = torch.cat((output[mode]['global'], output[mode]['local']), 1)
-                        row.update({f'{mode}_{key}': _reduce(value) for key, value in embedding_statistics(embeddings.detach()).items()})
+                    if is_v2:
+                        for key, val in losses.items():
+                            if key != 'loss':
+                                row[key] = _reduce(val)
+                    else:
+                        for mode, values in losses['branches'].items():
+                            row.update({f'{mode}_{key}': _reduce(value) for key, value in values.items()})
+                            embeddings = torch.cat((output[mode]['global'], output[mode]['local']), 1)
+                            row.update({f'{mode}_{key}': _reduce(value) for key, value in embedding_statistics(embeddings.detach()).items()})
                     row.update({f'lr_{g["group_name"]}': g['lr'] for g in optimizer.param_groups})
                     step_seconds = time.perf_counter() - started
                     diagnostics = batch['sync_diagnostics']
@@ -264,26 +367,37 @@ def main(args):
                     if rank == 0:
                         _append_csv(history, row)
                         _append_csv(folder / 'logs/data_skips.csv', skip_summary)
-                        modes = tuple(losses['branches'])
-                        def branch_mean(metric):
-                            return sum(row[f'{mode}_{metric}'] for mode in modes) / len(modes)
-                        LOGGER.info(
-                            'step=%d/%d loss=%.5f inv=%.5f sigreg=%.5f std=%.4f rank=%.2f lr=%.2e wd=%.3g grad=%.3f clips/s=%.2f',
-                            step, total, row['loss'], branch_mean('invariance_loss'), branch_mean('sigreg_loss'),
-                            branch_mean('embedding_std'), branch_mean('rankme'),
-                            max(group['lr'] for group in optimizer.param_groups),
-                            max(group['weight_decay'] for group in optimizer.param_groups),
-                            row['grad_norm'], row['samples_per_second'])
+                        if is_v2:
+                            LOGGER.info(
+                                'step=%d/%d loss=%.4f cmV=%.4f cmA=%.4f gl=%.4f sig=%.4f/%.4f anc=%.4f geom=%.4f pros=%.4f r2V=%.2f r2A=%.2f r2G=%.2f r2P=%.2f std=%.3f rnk=%.1f/%.1f clips/s=%.1f',
+                                step, total, row['loss'], row['loss_cm_v'], row['loss_cm_a'], row['loss_gl'],
+                                row['loss_sig_glob'], row['loss_sig_tok'], row['loss_anc'], row['loss_geom'], row['loss_pros'],
+                                row['r2_cm_v'], row['r2_cm_a'], row['r2_geom'], row['r2_pros'],
+                                row['embedding_std'], row['rankme_pooled'], row['rankme_tok'], row['samples_per_second'],
+                            )
+                        else:
+                            modes = tuple(losses['branches'])
+                            def branch_mean(metric):
+                                return sum(row[f'{mode}_{metric}'] for mode in modes) / len(modes)
+                            LOGGER.info(
+                                'step=%d/%d loss=%.5f inv=%.5f sigreg=%.5f std=%.4f rank=%.2f lr=%.2e wd=%.3g grad=%.3f clips/s=%.2f',
+                                step, total, row['loss'], branch_mean('invariance_loss'), branch_mean('sigreg_loss'),
+                                branch_mean('embedding_std'), branch_mean('rankme'),
+                                max(group['lr'] for group in optimizer.param_groups),
+                                max(group['weight_decay'] for group in optimizer.param_groups),
+                                row['grad_norm'], row['samples_per_second'])
             started = time.perf_counter()
             save_every = int(meta.get('save_every_steps', 5000))
             save_allowed = not profile_steps or meta.get('profile_save_checkpoint', False)
             if save_allowed and ((save_every and step % save_every == 0) or step == total):
                 with timing.phase('checkpoint'):
-                    _save_all(folder / 'latest.pt', model, optimizer, scaler, ema, step, epoch, args, batch_index + 1)
+                    ckpt_ema = gpu_teacher if (is_v2 and gpu_teacher is not None) else ema
+                    _save_all(folder / 'latest.pt', model, optimizer, scaler, ckpt_ema, step, epoch, args, batch_index + 1)
                     if meta.get('save_intermediate_checkpoints', False):
-                        _save_all(folder / f'step-{step}.pt', model, optimizer, scaler, ema, step, epoch, args, batch_index + 1)
+                        _save_all(folder / f'step-{step}.pt', model, optimizer, scaler, ckpt_ema, step, epoch, args, batch_index + 1)
                     if rank == 0:
                         _write_curves(history, folder / 'logs/metrics_curves.png')
+                run_pretrain_metric_eval(model, 'audio-video', args, folder, f'step-{step}', device, rank=rank, world_size=world)
             if timing.enabled:
                 timing.report(timing_path, rank, step, epoch, profile_micros, profile_samples)
                 timing.reset()

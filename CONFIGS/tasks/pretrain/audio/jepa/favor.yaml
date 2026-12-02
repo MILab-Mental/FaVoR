@@ -13,3 +13,4 @@ yamls:
   opt: CONFIGS/optimization/pretrain/audio/jepa/steps100000-warmup10000.yaml
   model: CONFIGS/models/pretrain/audio/jepa/emotion2vec-plus-large.yaml
   mask: CONFIGS/losses/audio-jepa.yaml
+  metric_eval: CONFIGS/tasks/pretrain/metric_eval.yaml

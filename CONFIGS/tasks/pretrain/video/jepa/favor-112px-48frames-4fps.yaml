@@ -13,3 +13,4 @@ yamls:
   opt: CONFIGS/optimization/pretrain/video/jepa/epochs150-warmup40-lr0.000525.yaml
   model: CONFIGS/models/pretrain/video/jepa/vit-l.yaml
   mask: CONFIGS/losses/video-jepa.yaml
+  metric_eval: CONFIGS/tasks/pretrain/metric_eval.yaml

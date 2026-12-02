@@ -31,3 +31,4 @@ yamls:
   model: CONFIGS/models/pretrain/audio-video/lejepa/vitl-emotion2vec.yaml
   opt: CONFIGS/optimization/pretrain/audio-video/lejepa/steps100000-warmup10000.yaml
   loss: CONFIGS/losses/audio-video-lejepa.yaml
+  metric_eval: CONFIGS/tasks/pretrain/metric_eval.yaml

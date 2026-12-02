@@ -335,6 +335,9 @@ def main(args):
             save_checkpoint(latest, model, optimizer, scaler, ema, epoch + 1, global_step, args)
             if save_every > 0 and (epoch + 1) % save_every == 0:
                 save_checkpoint(folder / f"e{epoch + 1}.pt", model, optimizer, scaler, ema, epoch + 1, global_step, args)
+        if save_every > 0 and (epoch + 1) % save_every == 0:
+            from utils.pretrain_metric_eval import run_pretrain_metric_eval
+            run_pretrain_metric_eval(model, "video", args, folder, f"e{epoch + 1}", device, rank=rank, world_size=world_size)
         if dist.is_available() and dist.is_initialized():
             dist.barrier()
 

@@ -13,3 +13,4 @@ yamls:
   opt: CONFIGS/optimization/pretrain/video/lejepa/epochs150-warmup12-lr0.0004.yaml
   model: CONFIGS/models/pretrain/video/lejepa/vit-l.yaml
   loss: CONFIGS/losses/video-lejepa.yaml
+  metric_eval: CONFIGS/tasks/pretrain/metric_eval.yaml

@@ -164,3 +164,33 @@ the queue; the launcher returns a nonzero status
 afterward if any job failed. A preview makes no filesystem changes and validates
 command/config construction, not GPU memory, media integrity or checkpoint
 compatibility.
+
+## FaVoR-VA v2 的 14 项并行验证
+
+`python -m utils.queue_va14` 用同一份权重运行 10 项公开任务和 4 项临床任务。双卡
+预览比较所有可行分组，并尽量让两张卡同时收尾。运行时根据每张卡的剩余显存选择
+batch 和 activation checkpointing，已有进程的卡也能接任务。队列会给自己已启动的
+任务预留到预计训练峰值，留够余量后再在同一张卡启动其他任务。
+
+```bash
+# 预览本机 GPU 的排程，使用 nvidia-smi 的编号；省略 --gpus 时使用可见的卡。
+python -m utils.queue_va14 --dry-run --gpus 0,1
+
+# 估算任意卡数与显存。@ 后是相对 PRO 6000 的实测吞吐倍数。
+python -m utils.queue_va14 --hardware 96@1,48@0.65,48@0.65
+
+# 启动或续跑，使用相同的权重和独立输出目录。
+python -u -m utils.queue_va14 --checkpoint /path/to/va-v2.pt \
+  --run-dir OUTPUT/p1_eval/my-va14-run --gpus 0,1
+```
+
+预览分别给出沿用历史早停轮数和全部跑满 20 轮的墙钟耗时。每轮另计约 1 分钟保存
+断点。实机用 `--speeds 1,0.65` 按 GPU 顺序传吞吐倍数，校准时在同一个任务上使用
+相同的 batch 和 activation checkpointing 设置。未校准时速度统一按 PRO 6000 估算，
+小显存配置的容量与重计算代价也属于估算。预览按每卡串行计算耗时，同卡并跑的实际吞吐
+取决于计算和 I/O 竞争。
+
+续跑时跳过带完成标记且产物齐全的任务，未完成项从最近保存的轮次接着跑。已有断点的任务
+保留原 batch 和重计算设置，可以换到显存足够的卡继续。失败任务保留产物，当次继续跑
+其他任务，后续可以重发原启动命令。每个任务输出独立的 `launch.log`、`best.pt` 和
+`logs/best.csv`。完成后回收该任务用于续跑的 `latest.pt`。

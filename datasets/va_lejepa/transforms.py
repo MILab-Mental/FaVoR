@@ -13,6 +13,9 @@ class AVTransforms:
         if self.audio_augmentation.get('speed', {}).get('enabled', False):
             raise ValueError('speed augmentation changes physical token times and is disallowed for strict VA alignment')
         aug = dict(cfg.get('video_augmentation', {}))
+        if cfg.get('load_landmarks', False):
+            # Keep global crops isotropic so 68-point facial aspect ratios match the image.
+            aug.setdefault('global_aspect_ratio', (1.0, 1.0))
         self.spatial = VideoLeJEPAMultiCrop(global_size=cfg.get('video_global_size', 112),
             local_size=cfg.get('video_local_size', 48), local_views=max(1, cfg.get('local_views', 4)), **aug)
         self.eval_transform = v2.Compose([v2.Resize(int(cfg.get('video_global_size', 112)), antialias=True),

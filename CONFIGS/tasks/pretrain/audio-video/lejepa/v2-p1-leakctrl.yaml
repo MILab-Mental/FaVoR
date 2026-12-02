@@ -1,0 +1,94 @@
+# FaVoR-VA v2 P1-LeakCtrl: identical to v2-p1-core except exclude_split1=true (strict zero split=1 exposure).
+app: pretrain_va_lejepa
+folder: OUTPUT/p1/v2_leakctrl
+meta:
+  seed: 0
+  dtype: bfloat16
+  auto_resume: true
+  read_checkpoint: null
+  log_every_steps: 50
+  save_every_steps: 2500
+  save_intermediate_checkpoints: true
+ema:
+  enabled: true
+  decay_start: 0.996
+  decay_end: 0.9995
+data:
+  manifests: [DATASET/merged/pretrain_va_canonical.csv]
+  batch_size: 20
+  num_workers: 16
+  prefetch_factor: 4
+  sample_rate: 16000
+  short_policy: zero_pad
+  minimum_seconds: 0.1
+  global_seconds: 6.0
+  local_seconds: 2.0
+  local_views: 2
+  adaptive_local: true
+  load_landmarks: true
+  video_fps: 8
+  short_video_full_frames: true
+  video_frames_global: 48
+  video_frames_local: 16
+  video_global_size: 112
+  video_local_size: 48
+  normalize_audio: true
+  group_by_lengths: false
+  on_decode_error: skip
+  sync:
+    strict: true
+    require_same_source_id: true
+    require_same_start: true
+    require_same_duration: true
+    duration_tolerance_seconds: 0.5
+    duration_tolerance_frames: 2
+    offset_tolerance_seconds: 0.1
+    on_mismatch: error
+  group_sampling:
+    enabled: true
+    samples_per_epoch: 640000
+    exclude_split1: true
+    exclude_clinical_split_cols: [DSMxSCL-AngerHostility_split]
+pretrain_v2:
+  use_motion_mask: true
+  use_vad_mask: true
+  p_interleaved: 0.55
+  p_drop_v: 0.20
+  p_drop_a: 0.20
+  span_ratio: [0.40, 0.55]
+  anchor_every: 2
+loss:
+  w_gl: 0.5
+  w_sig_glob: 1.0
+  w_sig_tok: 0.5
+  w_anc: 0.20
+  w_geom: 0.05
+  w_pros: 0.05
+  w_div: 0.01
+  anc_alpha_a: 1.0
+  anc_alpha_v: 0.5
+  anc_beta_std: 0.5
+  sigreg:
+    knots: 17
+    num_proj: 1024
+optimization:
+  total_steps: 10000
+  warmup_steps: 500
+  freeze_encoders_until_step: 1000
+  freeze_audio_cnn: true
+  grad_accum_steps: 1
+  lr_video_pretrained: 2.0e-05
+  lr_audio_pretrained: 1.5e-05
+  lr_new: 2.0e-04
+  llrd: 0.85
+  weight_decay: 0.04
+  betas: [0.9, 0.98]
+  eps: 1.0e-08
+  clip_grad_norm: 1.0
+  final_lr_scale: 0.05
+yamls:
+  model: CONFIGS/models/finetune/audio-video/vitl-emotion2vec-v2.yaml
+  metric_eval: CONFIGS/tasks/pretrain/metric_eval.yaml
+model:
+  video:
+    use_activation_checkpointing: false

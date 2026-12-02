@@ -75,9 +75,13 @@ def task_metrics(truth, logits, task, classes):
     return metrics, predictions, predictions, None
 
 
-def _loss(output, labels, criterion, task, branch_weight=0.0):
+def _loss(output, labels, criterion, task, branch_weight=0.0, target_norm=None):
+    target = labels
+    if task == 'regression' and target_norm is not None:
+        mean, std = target_norm
+        target = (labels.float() - mean) / std
     def compute(logits):
-        return criterion(logits.squeeze(-1) if task == 'regression' else logits, labels)
+        return criterion(logits.squeeze(-1) if task == 'regression' else logits, target)
     main = compute(output['logits'])
     # Transformer aggregation uses branch supervision to make per-branch metrics meaningful.
     if branch_weight:
@@ -85,9 +89,148 @@ def _loss(output, labels, criterion, task, branch_weight=0.0):
     return main
 
 
+class _AsymmetricLoss(torch.nn.Module):
+    def __init__(self, gamma_neg=4.0, gamma_pos=0.0, clip=0.05):
+        super().__init__()
+        self.gamma_neg, self.gamma_pos, self.clip = float(gamma_neg), float(gamma_pos), float(clip)
+
+    def forward(self, logits, targets):
+        x = logits.float()
+        y = targets.float()
+        xs_pos = torch.sigmoid(x)
+        xs_neg = 1.0 - xs_pos
+        if self.clip > 0:
+            xs_neg = (xs_neg + self.clip).clamp(max=1.0)
+        los_pos = y * torch.nn.functional.logsigmoid(x)
+        los_neg = (1.0 - y) * xs_neg.clamp_min(1e-8).log()
+        if self.gamma_neg > 0 or self.gamma_pos > 0:
+            with torch.no_grad():
+                pt = xs_pos * y + xs_neg * (1.0 - y)
+                gamma = self.gamma_pos * y + self.gamma_neg * (1.0 - y)
+                weight = (1.0 - pt).pow(gamma)
+            los_pos = los_pos * weight
+            los_neg = los_neg * weight
+        return -(los_pos + los_neg).mean()
+
+
+class _HuberCCCLoss(torch.nn.Module):
+    def __init__(self, beta=1.0, ccc_weight=0.5):
+        super().__init__()
+        self.beta, self.ccc_weight = float(beta), float(ccc_weight)
+
+    def forward(self, pred, target):
+        p = pred.float().reshape(-1)
+        y = target.float().reshape(-1)
+        huber = torch.nn.functional.smooth_l1_loss(p, y, beta=self.beta)
+        if p.numel() < 2 or self.ccc_weight <= 0:
+            return huber
+        y_var = y.var(unbiased=False)
+        if y_var < 1e-8:
+            return huber
+        p_mean, y_mean = p.mean(), y.mean()
+        p_var = p.var(unbiased=False)
+        cov = ((p - p_mean) * (y - y_mean)).mean()
+        ccc = (2.0 * cov) / (p_var + y_var + (p_mean - y_mean).square() + 1e-8)
+        return huber + self.ccc_weight * (1.0 - ccc)
+
+
+def _va_criterion(task, opt, train_dataset, classes, device):
+    all_loss = opt.get('loss', {}) or {}
+    cfg = all_loss.get(task, all_loss) if isinstance(all_loss, dict) else {}
+    cfg = cfg or {}
+    name = str(cfg.get('name', '')).lower()
+    if task == 'multi_label_classification' and name == 'asl':
+        return _AsymmetricLoss(cfg.get('gamma_neg', 4.0), cfg.get('gamma_pos', 0.0), cfg.get('clip', 0.05))
+    if task == 'regression' and name == 'huber_ccc':
+        return _HuberCCCLoss(cfg.get('beta', 1.0), cfg.get('ccc_weight', 0.5))
+    return _criterion(task, opt, train_dataset, classes, device)
+
+
+def _llrd_optimizer(model, opt):
+    llrd = float(opt.get('llrd', 1.0))
+    if llrd >= 1.0:
+        return _optimizer(model, opt)
+    lr_keys = {'video': 'lr_video_pretrained', 'audio': 'lr_audio_pretrained', 'new': 'lr_new', 'head': 'lr_head'}
+    buckets = {}
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        norm_name = name.removeprefix('va.')
+        if norm_name.startswith('video_encoder.'):
+            family = 'video'
+            rest = norm_name.removeprefix('video_encoder.')
+            if rest.startswith('blocks.'):
+                idx = int(rest.split('.')[1])
+                scale = llrd ** max(0, 23 - idx)
+            elif rest.startswith('norm.'):
+                scale = 1.0
+            else:
+                scale = llrd ** 24
+        elif norm_name.startswith('audio_encoder.'):
+            family = 'audio'
+            rest = norm_name.removeprefix('audio_encoder.backbone.')
+            if rest.startswith('context_encoder.layers.'):
+                idx = int(rest.split('.')[2])
+                scale = llrd ** max(0, 7 - idx)
+            elif rest.startswith('modality_context_encoder.layers.'):
+                idx = int(rest.split('.')[2])
+                scale = llrd ** max(0, 11 - idx)
+            else:
+                scale = llrd ** 12
+        elif not name.startswith('va.') and hasattr(model, 'va'):
+            family, scale = 'head', 1.0
+        else:
+            family, scale = 'new', 1.0
+        no_decay = param.ndim <= 1 or 'norm' in name.lower() or name.endswith('bias')
+        buckets.setdefault((family, round(scale, 6), no_decay), []).append(param)
+    groups = []
+    for (family, scale, no_decay), params in buckets.items():
+        base = float(opt.get(lr_keys[family], opt.get('lr_new', 1.5e-4))) * scale
+        groups.append(dict(
+            params=params, lr=base, base_lr=base,
+            weight_decay=0.0 if no_decay else float(opt.get('weight_decay', 0.04)),
+            group_name=f'{family}_{scale:.3f}' + ('_nd' if no_decay else '_d'),
+            family=family,
+        ))
+    return torch.optim.AdamW(
+        groups, betas=tuple(opt.get('betas', (0.9, 0.999))), eps=float(opt.get('eps', 1e-8)),
+        fused=torch.cuda.is_available(),
+    )
+
+
+def _amp_config(meta, device):
+    dtype_name = str(meta.get('dtype', 'bfloat16')).lower()
+    amp_dtype = {'bfloat16': torch.bfloat16, 'bf16': torch.bfloat16,
+                 'float16': torch.float16, 'fp16': torch.float16}.get(dtype_name, torch.float32)
+    mixed = device.type == 'cuda' and amp_dtype != torch.float32
+    return amp_dtype, mixed
+
+
+def _schedule_finetune(optimizer, step, opt, unfreeze_step=0):
+    _schedule(optimizer, step, opt)
+    if unfreeze_step <= 0:
+        return
+    backbone_warm = int(opt.get('backbone_warmup_steps', opt.get('warmup_steps', 0)))
+    for group in optimizer.param_groups:
+        is_head_g = group.get('family') == 'head' or str(group.get('group_name', '')).startswith('head')
+        if is_head_g:
+            continue
+        if step < unfreeze_step:
+            group['lr'] = 0.0
+        elif backbone_warm > 0 and step < unfreeze_step + backbone_warm:
+            group['lr'] *= (step - unfreeze_step + 1) / backbone_warm
+
+
+def _denorm_logits(values, task, target_norm):
+    if task != 'regression' or target_norm is None:
+        return values
+    mean, std = target_norm
+    return values * std + mean
+
+
 @torch.no_grad()
 def evaluate(model, loader, device, task, classes, epoch_number=None, total_epochs=None,
-             criterion=None, branch_weight=0.0):
+             criterion=None, branch_weight=0.0, target_norm=None, amp_dtype=torch.bfloat16, mixed=False):
     model.eval()
     raw = _unwrap(model)
     records = []
@@ -100,27 +243,35 @@ def evaluate(model, loader, device, task, classes, epoch_number=None, total_epoc
         if 'instance_samples' in batch:
             if not batch['instance_samples']:
                 continue
-            output, labels, identities = predict_instance_batch(batch, lambda window: raw(to_device(window, device)), task)
+            def _predict_window(window):
+                with torch.autocast(device.type, dtype=amp_dtype, enabled=mixed):
+                    return raw(to_device(window, device))
+            output, labels, identities = predict_instance_batch(batch, _predict_window, task)
             if criterion is not None:
-                loss_total += torch.tensor([float(_loss(output, labels.to(device), criterion, task, branch_weight)) * len(labels),
+                loss_total += torch.tensor([float(_loss(output, labels.to(device), criterion, task, branch_weight, target_norm)) * len(labels),
                                             len(labels)], dtype=torch.float64, device=device)
+            logits_cpu = _denorm_logits(output['logits'].float().cpu(), task, target_norm)
+            branches_cpu = {mode: _denorm_logits(value.float().cpu(), task, target_norm) for mode, value in output['branches'].items()}
             for i, (sample, identity) in enumerate(zip(batch['instance_samples'], identities)):
                 first = sample['sentences'][0]
                 records.append(dict(pair_id=identity, video_path=identity, audio_path=sentence_identity(first['audio_path'])[0],
-                    truth=labels[i].tolist(), logits=output['logits'][i].cpu().tolist(),
-                    branches={mode: value[i].cpu().tolist() for mode, value in output['branches'].items()}))
+                    truth=labels[i].tolist(), logits=logits_cpu[i].tolist(),
+                    branches={mode: value[i].tolist() for mode, value in branches_cpu.items()}))
             continue
         if 'global' not in batch:
             continue
-        output = raw(to_device(batch, device))
+        with torch.autocast(device.type, dtype=amp_dtype, enabled=mixed):
+            output = raw(to_device(batch, device))
         if criterion is not None:
             labels = batch['label'].to(device)
-            loss_total += torch.tensor([float(_loss(output, labels, criterion, task, branch_weight)) * len(labels),
+            loss_total += torch.tensor([float(_loss(output, labels, criterion, task, branch_weight, target_norm)) * len(labels),
                                         len(labels)], dtype=torch.float64, device=device)
+        logits_cpu = _denorm_logits(output['logits'].float().cpu(), task, target_norm)
+        branches_cpu = {mode: _denorm_logits(value.float().cpu(), task, target_norm) for mode, value in output['branches'].items()}
         for i, pair_id in enumerate(batch['pair_id']):
             records.append(dict(pair_id=pair_id, video_path=batch['video_path'][i], audio_path=batch['audio_path'][i],
-                truth=batch['label'][i].cpu().tolist(), logits=output['logits'][i].float().cpu().tolist(),
-                branches={mode: value[i].float().cpu().tolist() for mode, value in output['branches'].items()}))
+                truth=batch['label'][i].cpu().tolist(), logits=logits_cpu[i].tolist(),
+                branches={mode: value[i].tolist() for mode, value in branches_cpu.items()}))
     if skipped:
         LOGGER.warning('VA evaluation rank=%d skipped %d invalid pairs', rank, skipped)
     if enabled:
@@ -214,10 +365,19 @@ def main(args):
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
     if device.type == 'cuda':
         torch.cuda.set_device(device)
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
     folder = Path(args['folder'])
     (folder / 'logs').mkdir(parents=True, exist_ok=True)
     _configure_file_logging(folder, rank)
-    resume = meta.get('read_checkpoint') or (folder / 'latest.pt' if meta.get('auto_resume', True) and (folder / 'latest.pt').exists() else None)
+    resume = meta.get('read_checkpoint')
+    if not resume and meta.get('auto_resume', True):
+        latest, best = folder / 'latest.pt', folder / 'best.pt'
+        if latest.is_file():
+            resume = latest
+        elif save_latest and best.is_file():
+            resume = best
     LOGGER.info('VA finetune rank=%d/%d task=%s output=%s resume=%s pretrained_checkpoint=%s',
                 rank, world, task, folder, resume, cfg.get('pretrained_checkpoint'))
     va = _initialize_va(args['model'], data, cfg, resume, rank)
@@ -228,9 +388,10 @@ def main(args):
     base_lr = float(opt.get('lr', opt.get('lr_head', .001)))
     for family, scale in (('video_pretrained', 'video'), ('audio_pretrained', 'audio'), ('new', 'fusion'), ('head', 'head')):
         opt['lr_' + family] = base_lr * float(cfg.get(scale + '_lr_scale', 1))
-    optimizer = _optimizer(raw, opt)
-    mixed = device.type == 'cuda'
-    scaler = torch.amp.GradScaler('cuda', enabled=False)
+    optimizer = _llrd_optimizer(raw, opt)
+    opt_params = [param for group in optimizer.param_groups for param in group['params']]
+    amp_dtype, mixed = _amp_config(meta, device)
+    scaler = torch.amp.GradScaler('cuda', enabled=(mixed and amp_dtype == torch.float16))
     train_dataset, val_dataset = AVCSVDataset(data, 0, True), AVCSVDataset(data, 1, False)
     filter_paired_datasets((('train', train_dataset), ('validation', val_dataset)),
                            folder / 'logs' / 'filtered_pairs.csv',
@@ -243,27 +404,42 @@ def main(args):
         LOGGER.info('VA sync preflight checked %d train/validation pairs', count)
     train_dataset = as_sentence_instances(train_dataset, data, 'audio-video', True)
     val_dataset = as_sentence_instances(val_dataset, data, 'audio-video', False)
+    target_norm = None
+    if task == 'regression' and bool(opt.get('normalize_target', False)):
+        tr_vals = np.asarray(train_dataset.labels, dtype=np.float64)
+        t_mean, t_std = float(tr_vals.mean()), float(max(tr_vals.std(), 1e-6))
+        target_norm = (t_mean, t_std)
+        if rank == 0:
+            LOGGER.info('VA regression target Z-score enabled: mean=%.4f std=%.4f', t_mean, t_std)
     sampler = DistributedSampler(train_dataset, num_replicas=world, rank=rank, shuffle=True)
     def loader(dataset, sample):
+        workers = int(data.get('num_workers', 4))
+        extra = dict(persistent_workers=True, prefetch_factor=int(data.get('prefetch_factor', 4))) if workers > 0 else {}
         return DataLoader(dataset, sampler=sample, batch_size=int(data.get('batch_size', 1)),
-            num_workers=int(data.get('num_workers', 4)),
-            collate_fn=getattr(dataset, 'collate_fn', collate_va_lejepa), pin_memory=True)
+            num_workers=workers, collate_fn=getattr(dataset, 'collate_fn', collate_va_lejepa),
+            pin_memory=True, **extra)
     train_loader = loader(train_dataset, sampler)
     val_loader = loader(val_dataset, EvaluationSampler(val_dataset, rank, world))
     if not len(train_loader):
         raise ValueError('empty train loader')
-    # Same weighting/loss options as FAVOR audio finetuning.
-    criterion = _criterion(task, opt, train_dataset, classes, device)
+    criterion = _va_criterion(task, opt, train_dataset, classes, device)
     branch_weight = float(cfg.get('branch_loss_weight', .1 if raw.strategy == 'transformer' else 0))
     epochs = int(opt.get('epochs', 20))
     if epochs < 1:
         raise ValueError('optimization.epochs must be positive')
+    head_warmup_epochs = int(cfg.get('head_warmup_epochs', 0))
+    unfreeze_step = head_warmup_epochs * len(train_loader)
     opt['total_steps'] = epochs * len(train_loader)
+    if int(opt.get('warmup_steps', 0)) == 0 and float(opt.get('warmup_ratio', 0.0)) > 0:
+        opt['warmup_steps'] = max(1, int(opt['total_steps'] * float(opt['warmup_ratio'])))
+    base_req_grad = {name: param.requires_grad for name, param in raw.named_parameters()}
     step, start_epoch, best_score, stale, history = 0, 0, -float('inf'), 0, []
     if resume:
         checkpoint = load_checkpoint(resume, raw, optimizer, scaler)
         step, start_epoch = int(checkpoint['step']), int(checkpoint['epoch'])
         best_score, stale, history = checkpoint['best_score'], checkpoint.get('stale_epochs', 0), checkpoint.get('history', [])
+        if checkpoint.get('target_norm') is not None:
+            target_norm = tuple(checkpoint['target_norm'])
         if checkpoint.get('world_size', world) != world:
             raise ValueError('full resume requires unchanged world size')
         if checkpoint.get('rng_states'):
@@ -272,6 +448,10 @@ def main(args):
         if patience > 0 and stale >= patience:
             LOGGER.info("Early stopping: %d consecutive validation evaluations without improvement (patience=%d)", stale, patience)
             break
+        in_head_warmup = epoch < head_warmup_epochs
+        for name, param in raw.named_parameters():
+            is_head = (not name.startswith('va.'))
+            param.requires_grad = base_req_grad[name] and (is_head if in_head_warmup else True)
         sampler.set_epoch(epoch)
         train_dataset.epoch = epoch
         model.train()
@@ -286,23 +466,25 @@ def main(args):
                 continue
             batch = to_device(batch, device)
             optimizer.zero_grad(set_to_none=True)
-            _schedule(optimizer, step, opt)
-            with torch.autocast(device.type, dtype=torch.bfloat16, enabled=mixed):
+            _schedule_finetune(optimizer, step, opt, unfreeze_step=unfreeze_step)
+            with torch.autocast(device.type, dtype=amp_dtype, enabled=mixed):
                 output = model(batch)
-                loss = _loss(output, batch['label'], criterion, task, branch_weight)
+                loss = _loss(output, batch['label'], criterion, task, branch_weight, target_norm)
             if not torch.isfinite(loss):
                 raise FloatingPointError('nonfinite downstream loss')
-            loss.backward()
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
             norms = {key: float(_grad_norm(module.parameters())) for key, module in
                 [('video_grad_norm', raw.va.video_encoder), ('audio_grad_norm', raw.va.audio_encoder), ('fusion_grad_norm', raw.va.fusion_adapters)]}
-            torch.nn.utils.clip_grad_norm_(raw.parameters(), float(opt.get('clip_grad_norm', 1)))
-            optimizer.step()
+            torch.nn.utils.clip_grad_norm_(opt_params, float(opt.get('clip_grad_norm', 1)))
+            scaler.step(optimizer)
+            scaler.update()
             step += 1
             running += float(loss.detach()) * batch['label'].shape[0]
             count += batch['label'].shape[0]
             train_paths.extend(batch['video_path'])
             train_truth.extend(batch['label'].detach().cpu().tolist())
-            train_logits.extend(output['logits'].detach().float().cpu().tolist())
+            train_logits.extend(_denorm_logits(output['logits'].detach().float().cpu(), task, target_norm).tolist())
             if rank == 0:
                 progress.set_postfix(loss=f'{running / count:.4f}')
         if not count:
@@ -319,7 +501,8 @@ def main(args):
         train_metrics, train_predictions, train_probabilities, _ = task_metrics(
             train_truth, train_logits, task, classes)
         metrics, records, predictions, probabilities, matrix, val_loss = evaluate(
-            model, val_loader, device, task, classes, epoch + 1, epochs, criterion, branch_weight)
+            model, val_loader, device, task, classes, epoch + 1, epochs, criterion, branch_weight, target_norm,
+            amp_dtype=amp_dtype, mixed=mixed)
         score_key = cfg.get('best_metric', 'mae' if task == 'regression' else 'f1_macro')
         score_sign = -1 if cfg.get('best_metric_mode', 'min' if task == 'regression' else 'max') == 'min' else 1
         score = metrics[score_key] * score_sign
@@ -330,7 +513,7 @@ def main(args):
             stale += 1
         row = dict(epoch=epoch + 1, step=step, train_loss=running / max(count, 1), val_loss=val_loss,
                    train_samples=len(train_truth), val_samples=len(records),
-                   lr=float(optimizer.param_groups[0]['lr']),
+                   lr=float(max(g['lr'] for g in optimizer.param_groups)),
                    weight_decay=float(optimizer.param_groups[0].get('weight_decay', 0)), **norms,
                    **{f'train_{key}': value for key, value in train_metrics.items() if not key.startswith('class_')},
                    **{f'val_{key}': value for key, value in metrics.items() if not key.startswith('class_')})
@@ -358,11 +541,12 @@ def main(args):
                                     predictions, probabilities, matrix, val_loss, raw.va.enabled_modes)
             save_metric_curves(history, folder / 'logs/metrics_curves.png')
             LOGGER.info(_epoch_summary(epoch + 1, task, row, best_score * score_sign))
-        extra = dict(best_score=best_score, stale_epochs=stale, history=history, stage='finetune', task=task)
-        if save_latest:
-            _save_all(folder / 'latest.pt', model, optimizer, scaler, None, step, epoch + 1, args, 0, **extra)
+        extra = dict(best_score=best_score, stale_epochs=stale, history=history, stage='finetune', task=task,
+                     target_norm=list(target_norm) if target_norm is not None else None)
         if improved:
             _save_all(folder / 'best.pt', model, optimizer, scaler, None, step, epoch + 1, args, 0, **extra)
+        if save_latest:
+            _save_all(folder / 'latest.pt', model, optimizer, scaler, None, step, epoch + 1, args, 0, **extra)
         if patience > 0 and stale >= patience:
             LOGGER.info("Early stopping: %d consecutive validation evaluations without improvement (patience=%d)", stale, patience)
             break

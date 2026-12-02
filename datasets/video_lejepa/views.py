@@ -11,6 +11,7 @@ class VideoLeJEPAMultiCrop:
         local_size=96,
         local_views=10,
         global_scale=(0.8, 1.0),
+        global_aspect_ratio=(0.75, 1.3333333333333333),
         local_scale=(0.02, 0.4),
         local_aspect_ratio=(0.75, 1.3333333333333333),
         horizontal_flip=True,
@@ -34,6 +35,7 @@ class VideoLeJEPAMultiCrop:
                 v2.RandomResizedCrop(
                     (int(global_size), int(global_size)),
                     scale=tuple(global_scale),
+                    ratio=tuple(global_aspect_ratio),
                     interpolation=v2.InterpolationMode.BICUBIC,
                     antialias=True,
                 ),

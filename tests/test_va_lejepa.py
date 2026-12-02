@@ -12,6 +12,7 @@ from models.va_lejepa import VALeJEPA, VABranchLoss, load_video_encoder_init, lo
 from models.va_lejepa.temporal_alignment import video_bin_edges, align_audio_to_video
 from models.va_lejepa.temporal_types import TemporalTokenOutput
 from models.va_lejepa.encoders import video_token_output
+from models.va_lejepa.pretrain_v2 import GPUTeacherEMA
 from datasets.va_lejepa.va_manifest import read_manifest
 from datasets.va_lejepa.manifest_tools import convert
 from datasets.va_lejepa.av_decoder import validate_sync
@@ -797,6 +798,31 @@ def test_checkpoint_execution_choices_preserve_loss_and_gradients(checkpoint_fam
             assert parameter.grad is None, name
         else:
             torch.testing.assert_close(parameter.grad, expected.grad, msg=name)
+
+
+def test_v2_ema_accumulates_small_updates_and_resumes_in_fp32(tmp_path):
+    student = tiny_va().bfloat16()
+    name, weight = next(iter(student.named_parameters()))
+    with torch.no_grad():
+        weight.fill_(1.0)
+    ema = GPUTeacherEMA(student)
+    ema.load_state_dict({'shadow': student.state_dict()})
+    with torch.no_grad():
+        weight.fill_(2.0)
+    for _ in range(8):
+        ema.update(student, step=10_000, total_steps=10_000)
+
+    path = tmp_path / 'ema.pt'
+    save_checkpoint(path, student, ema=ema, step=10_000)
+    resumed = GPUTeacherEMA(student)
+    state = load_checkpoint(path, student, ema=resumed)
+    saved = state['ema']['shadow'][name]
+    expected = torch.full_like(saved, 2.0 - 0.9995**8, dtype=torch.float32)
+    torch.testing.assert_close(saved, expected, rtol=0.0, atol=2e-7)
+    torch.testing.assert_close(resumed.teacher.state_dict()[name], saved, rtol=0, atol=0)
+    ema.update(student, step=10_000, total_steps=10_000)
+    resumed.update(student, step=10_000, total_steps=10_000)
+    torch.testing.assert_close(resumed.teacher.state_dict()[name], ema.teacher.state_dict()[name], rtol=0, atol=0)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA EMA comparison')

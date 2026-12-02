@@ -1,0 +1,48 @@
+# Periodic frozen-representation evaluation on checkpoint save, reusing all 13 METRIC/ scores.
+# Set metric_eval.tasks: [] (or null) to skip evaluation completely.
+metric_eval:
+  catalog: CONFIGS/tasks/finetune/tasks.csv
+  sample_fraction: 0.20
+  seed: 42
+  batch_size: 24
+  num_workers: 8
+  metric_workers: 16
+  va_branch: feature
+  include_unimodal: true          # For VA pretraining: also score raw V & A streams from the SAME single forward pass.
+  video_frames: 48
+  video_fps: 8
+  video_size: 112
+  audio_seconds: 6.0
+  sample_rate: 16000
+  cache_dir: ai_cache/pretrain_metric_eval
+  tasks:
+    # 15 nonmental AV tasks
+    - CREMA-D-emotion
+    - CREMA-D-intensity
+    - EmotionTalk-emotion
+    - IEMOCAP-emotion
+    - IEMOCAP-valence
+    - IEMOCAP-activation
+    - IEMOCAP-dominance
+    - MER2023-emotion
+    - MER2023-pos-intensity
+    - MER242526-emotion
+    - MER242526-pos-intensity
+    - MER242526-26openset
+    - RAVDESS-emotion
+    - RAVDESS-intensity
+    - AVEC2014-PHQ
+    # 13 mental_core clinical tasks
+    - DSM-SuicidalIdeation
+    - DSM-SleepProblems
+    - SCL-Overall
+    - DSMxSCL-Depression
+    - DSMxSCL-Anxiety
+    - DSMxSCL-SomaticSymptoms
+    - DSMxSCL-ObsessiveCompulsive
+    - DSMxSCL-AngerHostility
+    - DSMxSCL-PersonalityInterpersonal
+    - MINI
+    - RESULT-total
+    - RESULT-Depression
+    - RESULT-Anxiety

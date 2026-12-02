@@ -4,11 +4,13 @@ import torch
 
 
 class AVTimeSampler:
-    def __init__(self, global_seconds=6, local_seconds=2, local_views=4, training=True, short_policy="zero_pad", minimum_seconds=0.1):
+    def __init__(self, global_seconds=6, local_seconds=2, local_views=4, training=True,
+                 short_policy="zero_pad", minimum_seconds=0.1, adaptive_local=False):
         self.global_seconds, self.local_seconds = float(global_seconds), float(local_seconds)
         self.local_views, self.training = int(local_views), training
         self.short_policy = short_policy
         self.minimum_seconds = float(minimum_seconds)
+        self.adaptive_local = bool(adaptive_local)
         if short_policy not in {'error', 'zero_pad'}:
             raise ValueError('short_policy must be error or zero_pad')
         if not math.isfinite(self.minimum_seconds) or self.minimum_seconds <= 0:
@@ -25,7 +27,10 @@ class AVTimeSampler:
         if available < self.global_seconds and self.short_policy == 'error':
             raise ValueError('paired media is shorter than global interval')
         duration = min(available, self.global_seconds)
-        local_duration = min(duration, self.local_seconds)
+        if self.adaptive_local and duration >= 1.0:
+            local_duration = min(self.local_seconds, max(0.75, 0.5 * duration), duration)
+        else:
+            local_duration = min(duration, self.local_seconds)
         maximum = available - duration
         start = random.uniform(0, maximum) if self.training else maximum / 2
         global_interval = (start, start + duration)

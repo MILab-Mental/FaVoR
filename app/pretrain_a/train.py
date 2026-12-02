@@ -318,12 +318,15 @@ def main(args):
                     )
                 window = _empty_window()
                 window_started = time.perf_counter()
-            if is_main and save_every > 0 and step % save_every == 0:
-                save_audio_pretrain_checkpoint(
-                    latest_path, model=model, optimizer=optimizer,
-                    step=step, epoch=epoch, args=args, history=history,
-                )
-                save_audio_pretrain_curves(history, curves_path)
+            if save_every > 0 and step % save_every == 0:
+                if is_main:
+                    save_audio_pretrain_checkpoint(
+                        latest_path, model=model, optimizer=optimizer,
+                        step=step, epoch=epoch, args=args, history=history,
+                    )
+                    save_audio_pretrain_curves(history, curves_path)
+                from utils.pretrain_metric_eval import run_pretrain_metric_eval
+                run_pretrain_metric_eval(raw_model, "audio", args, folder, f"step-{step}", device, rank=rank, world_size=world_size)
             if step >= total_steps:
                 break
         epoch += 1

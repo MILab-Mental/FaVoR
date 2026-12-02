@@ -1,0 +1,62 @@
+# Unified default 8-sentence clinical finetuning recipe for FaVoR-VA v2.
+app: finetune_va
+meta:
+  seed: 0
+  auto_resume: true
+  save_latest: false
+data:
+  batch_size: 8
+  num_workers: 4
+  group_by_lengths: false
+  short_video_full_frames: true
+  sync_preflight_file: OUTPUT/finetune_va/mental-transfer/va_sync_preflight.json
+  sync:
+    duration_tolerance_seconds: 0.5
+    duration_tolerance_frames: 2
+    offset_tolerance_seconds: 0.1
+finetune:
+  pretrained_checkpoint: null
+  head_type: attentive_gated
+  reader_queries: 4
+  reader_nhead: 8
+  reader_depth: 2
+  head_dropout: 0.20
+  head_warmup_epochs: 2
+  modality_dropout_p: 0.10
+  branch_aggregation: separate_logits
+  freeze_video_encoder: false
+  freeze_audio_encoder: false
+  freeze_fusion_adapter: false
+  video_lr_scale: 0.10
+  audio_lr_scale: 0.067
+  fusion_lr_scale: 0.333
+  head_lr_scale: 1.0
+  best_metric: f1_macro
+  best_metric_mode: max
+  branch_loss_weight: 0.0
+optimization:
+  epochs: 20
+  early_stopping_patience: 8
+  lr: 0.0003
+  warmup_steps: 0
+  warmup_ratio: 0.10
+  llrd: 0.85
+  weight_decay: 0.05
+  betas: [0.9, 0.999]
+  clip_grad_norm: 1.0
+  loss:
+    classification:
+      name: cross_entropy
+      label_smoothing: 0.05
+model:
+  instance_aggregator:
+    pooling: transformer_stats
+    depth: 2
+    nhead: 8
+    hidden_dim: 256
+    dropout: 0.20
+    head_dropout: 0.20
+yamls:
+  sampling: CONFIGS/data/finetune/audio-video/sampling/va-6s-8sentences.yaml
+  model: CONFIGS/models/finetune/audio-video/vitl-emotion2vec-v2.yaml
+  common: CONFIGS/tasks/finetune/default.yaml
