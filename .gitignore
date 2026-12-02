@@ -4,6 +4,7 @@ CKPT/
 OUTPUT/
 /SCRIPTS/
 PLOT/output/
+PLOT/main_figs/cache/
 
 # ---- Python 缓存 ----
 __pycache__/
