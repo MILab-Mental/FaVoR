@@ -98,27 +98,35 @@ def spectrum(x):
     raw = np.linalg.svd(x, compute_uv=False)
     centered = x - x.mean(0)
     singular = np.linalg.svd(centered, compute_uv=False)
-    if raw.sum() <= 1e-14 or np.square(singular).sum() <= 1e-28:
-        return {'rankme': np.nan, 'feature_variance': float(np.var(x, axis=0).mean()),
-                'top1_singular_energy': np.nan}
-    probabilities = raw / raw.sum()
-    probabilities = probabilities[probabilities > 0]
+    raw_sum = float(raw.sum())
+    if raw_sum > 1e-14:
+        probabilities = raw / raw_sum
+        probabilities = probabilities[probabilities > 0]
+        rankme = float(np.exp(-np.sum(probabilities * np.log(probabilities))))
+    else:
+        rankme = np.nan
     energy = np.square(singular)
-    return {'rankme': float(np.exp(-np.sum(probabilities * np.log(probabilities)))),
+    energy_sum = float(energy.sum())
+    top1 = float(energy[0] / energy_sum) if energy_sum > 1e-28 else np.nan
+    return {'rankme': rankme,
             'feature_variance': float(np.var(x, axis=0).mean()),
-            'top1_singular_energy': float(energy[0] / energy.sum())}
+            'top1_singular_energy': top1}
 
 
 def logme(x, y, task):
     """Bayesian linear-regression log evidence, averaged over target dimensions.
 
-    SVD fixed point follows the LogME method; the determinant includes the
-    D-r zero eigenvalues when feature dimension exceeds sample count.
+    SVD fixed point follows the LogME method; uses cancellation-free
+    ``n - gamma`` and ``-log1p(eig / ratio)`` so high-dimensional inputs
+    (D > N) remain accurate.
     """
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y)
     if task == 'classification':
-        targets = np.stack([y == c for c in np.unique(y)], axis=1).astype(float)
+        classes = np.unique(y)
+        if len(classes) < 2:
+            return np.nan
+        targets = np.stack([y == c for c in classes], axis=1).astype(float)
     elif task == 'multi_label_classification':
         targets = y.astype(float)
         targets = targets[:, (targets.min(0) != targets.max(0))]
@@ -126,9 +134,10 @@ def logme(x, y, task):
         targets = y.astype(float).reshape(-1, 1)
     if targets.shape[1] == 0:
         return np.nan
-    n, d = x.shape
+    n, _ = x.shape
     u, s, _ = np.linalg.svd(x, full_matrices=False)
     eig = s * s
+    r = len(eig)
     result = []
     for target in targets.T:
         projection = u.T @ target
@@ -138,10 +147,11 @@ def logme(x, y, task):
         for _ in range(100):
             ratio = alpha / beta
             gamma = float(np.sum(eig / (eig + ratio)))
+            n_minus_gamma = float((n - r) + np.sum(ratio / (eig + ratio)))
             m2 = float(np.sum(eig * projection2 / (eig + ratio) ** 2))
             residual2 = float(np.sum(projection2 * (ratio / (eig + ratio)) ** 2) + residual)
             new_alpha = max(gamma / (m2 + 1e-12), 1e-12)
-            new_beta = max((n - gamma) / (residual2 + 1e-12), 1e-12)
+            new_beta = max(n_minus_gamma / (residual2 + 1e-12), 1e-12)
             if abs(new_alpha / new_beta - ratio) / max(ratio, 1e-12) < 1e-4:
                 alpha, beta = new_alpha, new_beta
                 break
@@ -149,8 +159,8 @@ def logme(x, y, task):
         ratio = alpha / beta
         m2 = float(np.sum(eig * projection2 / (eig + ratio) ** 2))
         residual2 = float(np.sum(projection2 * (ratio / (eig + ratio)) ** 2) + residual)
-        logdet = np.log(alpha + beta * eig).sum() + (d - len(eig)) * np.log(alpha)
-        value = (d * np.log(alpha) + n * np.log(beta) - logdet
+        # Analytic cancellation of d*log(alpha) - logdet = -sum(log1p(eig / ratio)).
+        value = (n * np.log(beta) - float(np.log1p(eig / ratio).sum())
                  - beta * residual2 - alpha * m2 - n * np.log(2 * np.pi)) / (2 * n)
         result.append(value)
     return float(np.mean(result))

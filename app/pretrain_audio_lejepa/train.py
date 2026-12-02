@@ -17,20 +17,13 @@ import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel
 
 from datasets.audio_lejepa import make_audio_lejepa_loader
-from models.video_lejepa import LeJEPALoss, ModelEMA, embedding_statistics
+from models.video_lejepa import LeJEPALoss, ModelEMA
+from models.video_lejepa.loss import RankMeBuffer
 from models.audio_lejepa import load_emotion2vec_encoder
 from models.audio_lejepa import build_audio_lejepa
+from utils.train_common import atomic_torch_save, dist_state as _state, unwrap_model as _unwrap
 
 LOGGER = logging.getLogger(__name__)
-
-
-def _state():
-    enabled = dist.is_available() and dist.is_initialized()
-    return enabled, dist.get_rank() if enabled else 0, dist.get_world_size() if enabled else 1
-
-
-def _unwrap(model):
-    return model.module if hasattr(model, "module") else model
 
 
 def _optimizer(model, cfg):
@@ -41,7 +34,12 @@ def _optimizer(model, cfg):
         if not parameter.requires_grad:
             continue
         pretrained = name.startswith("encoder.backbone.")
-        no_decay = parameter.ndim <= 1 or "norm" in name.lower() or name.endswith("bias")
+        no_decay = (
+            parameter.ndim <= 1
+            or "norm" in name.lower()
+            or name.endswith("bias")
+            or "extra_tokens" in name
+        )
         buckets[f"{'pretrained' if pretrained else 'new'}_{'no_decay' if no_decay else 'decay'}"].append(parameter)
     groups = []
     for name, parameters in buckets.items():
@@ -143,9 +141,7 @@ def save_checkpoint(path, model, optimizer, scaler, ema, step, epoch, args):
         "epoch": int(epoch),
         "args": args,
     }
-    temporary = Path(f"{path}.tmp")
-    torch.save(state, temporary)
-    os.replace(temporary, path)
+    atomic_torch_save(state, path)
 
 
 def load_checkpoint(path, model, optimizer=None, scaler=None, ema=None):
@@ -205,13 +201,19 @@ def main(args):
             init_cfg.get("min_load_ratio", 0.95),
         )
     model.to(device)
-    optimizer = _optimizer(model, opt_cfg)
+    if distributed:
+        if device.type == "cuda":
+            model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)
+        model = DistributedDataParallel(model, device_ids=[0] if device.type == "cuda" else None)
+    raw = _unwrap(model)
+    optimizer = _optimizer(raw, opt_cfg)
     dtype_name = str(meta.get("dtype", "bfloat16")).lower()
     amp_dtype = torch.bfloat16 if dtype_name == "bfloat16" else torch.float16
     mixed = device.type == "cuda" and dtype_name in {"bfloat16", "float16"}
     scaler = torch.amp.GradScaler("cuda", enabled=mixed and dtype_name == "float16")
+    # Initialize EMA after DDP broadcasts rank-0 pretrained weights so all ranks match.
     ema = ModelEMA(
-        model,
+        raw,
         decay=float(ema_cfg.get("decay", 0.9999)),
         update_every=int(ema_cfg.get("update_every", 32)),
         device=ema_cfg.get("device", device),
@@ -225,16 +227,13 @@ def main(args):
 
     step = epoch = 0
     if resume_path:
-        checkpoint = load_checkpoint(resume_path, model, optimizer, scaler, ema)
+        checkpoint = load_checkpoint(resume_path, raw, optimizer, scaler, ema)
         step, epoch = int(checkpoint.get("step", 0)), int(checkpoint.get("epoch", 0))
         if is_main:
             _trim_history(history_path, step)
         LOGGER.info("resumed AUDIO-LeJEPA from %s at step=%d", resume_path, step)
     elif is_main:
         save_checkpoint(folder / "init.pt", model, optimizer, scaler, ema, 0, 0, args)
-
-    if distributed:
-        model = DistributedDataParallel(model, device_ids=[0] if device.type == "cuda" else None)
     _, loader, sampler = make_audio_lejepa_loader(data_cfg, rank=rank, world_size=world_size)
     if not len(loader):
         raise ValueError("AUDIO-LeJEPA DataLoader is empty; reduce data.batch_size")
@@ -250,6 +249,7 @@ def main(args):
     model.train()
     optimizer.zero_grad(set_to_none=True)
     micro_step = 0
+    rankme_buf = RankMeBuffer(max_samples=256)
     started = time.perf_counter()
     samples_since_log = 0
 
@@ -266,7 +266,8 @@ def main(args):
             with sync:
                 with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=mixed):
                     embeddings = model(global_audio, global_lengths, local_audio, local_lengths)
-                    losses = criterion(embeddings)
+                with torch.autocast(device_type=device.type, enabled=False):
+                    losses = criterion(embeddings.float())
                     scaled_loss = losses["loss"] / accumulation
                 scaler.scale(scaled_loss).backward()
             micro_step += 1
@@ -276,16 +277,20 @@ def main(args):
             _schedule(optimizer, step, opt_cfg)
             scaler.unscale_(optimizer)
             grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), float(opt_cfg.get("clip_grad_norm", 1.0)))
+            prev_scale = scaler.get_scale() if scaler.is_enabled() else None
             scaler.step(optimizer)
             scaler.update()
             optimizer.zero_grad(set_to_none=True)
+            if prev_scale is not None and scaler.get_scale() < prev_scale:
+                continue
             step += 1
             if ema is not None:
                 ema.update(model, step)
 
+            rankme_buf.append(embeddings[:, 0])
             if step == 1 or step % log_every == 0 or step == total_steps:
+                stats = rankme_buf.compute(device=device)
                 with torch.no_grad():
-                    stats = embedding_statistics(embeddings.detach())
                     global_embedding, local_embedding = embeddings[:, 0], embeddings[:, 1:]
                     cosine = torch.nn.functional.cosine_similarity(
                         global_embedding[:, None, :], local_embedding, dim=-1

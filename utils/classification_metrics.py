@@ -11,6 +11,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.special import expit
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -31,7 +32,10 @@ from sklearn.metrics import (
 
 def _safe_metric(function, *args, default=float("nan"), **kwargs):
     try:
-        return float(function(*args, **kwargs))
+        value = float(function(*args, **kwargs))
+        if math.isnan(value) and not math.isnan(default):
+            return default
+        return value
     except (ValueError, ZeroDivisionError):
         return default
 
@@ -140,20 +144,18 @@ def multilabel_metrics(truth, logits, num_classes, threshold=0.5):
     if truth.shape != logits.shape:
         raise ValueError(f"truth shape {truth.shape} does not match logits shape {logits.shape}")
 
-    probabilities = 1.0 / (1.0 + np.exp(-logits))
+    probabilities = expit(logits)
     predictions = (probabilities >= threshold).astype(int)
     labels = np.arange(num_classes)
     # Subset (exact-match) accuracy: every one of the C labels must agree.
     subset_accuracy = float(np.all(predictions == truth, axis=1).mean())
 
-    # sklearn's log_loss treats a 2D y_pred as a multiclass distribution and
-    # renormalizes every row to sum to one, which is meaningless for
-    # independent sigmoids.  Compute the elementwise BCE instead.
-    clipped = np.clip(probabilities, 1e-15, 1.0 - 1e-15)
+    # Exact, overflow-free elementwise BCE matching F.binary_cross_entropy_with_logits.
+    bce = np.maximum(logits, 0.0) - logits * truth + np.log1p(np.exp(-np.abs(logits)))
     metrics = {
         "accuracy": subset_accuracy,
         "hamming_loss": _safe_metric(hamming_loss, truth, predictions, default=0.0),
-        "log_loss": float(-(truth * np.log(clipped) + (1.0 - truth) * np.log(1.0 - clipped)).mean()),
+        "log_loss": float(bce.mean()),
     }
     for average in ("macro", "weighted", "micro"):
         # ``micro`` over a multi-label indicator is the aggregate TP/FP/FN view.
@@ -458,12 +460,13 @@ def history_from_csv(path):
             if name.startswith("cm_"):
                 continue
             if name == "epoch":
-                item[name] = int(value)
+                item[name] = int(value) if value != "" else 0
             else:
-                item[name] = float(value)
+                item[name] = float(value) if value != "" else float("nan")
         matrix = np.zeros((size, size), dtype=int)
         for (matrix_row, matrix_column), name in matrix_columns.items():
-            matrix[matrix_row, matrix_column] = int(float(row[name]))
+            cell = row.get(name, "")
+            matrix[matrix_row, matrix_column] = int(float(cell)) if cell != "" else 0
         item["matrix"] = matrix if size else None
         history.append(item)
     return history

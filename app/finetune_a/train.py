@@ -37,6 +37,12 @@ from utils.classification_metrics import (
 from utils.early_stopping import early_stopping_patience, stale_epochs_from_history
 from utils.progress import progress_ncols
 from utils.instance_evaluation import predict_instance_batch
+from utils.train_common import (
+    atomic_torch_save,
+    dist_state as _state,
+    grads_are_finite,
+    unwrap_model as _raw,
+)
 from torch.utils.data import default_collate
 
 LOGGER = logging.getLogger(__name__)
@@ -51,15 +57,6 @@ class DistributedEvaluationSampler(Sampler):
 
     def __len__(self):
         return max(0, (len(self.dataset) - self.rank + self.world_size - 1) // self.world_size)
-
-
-def _state():
-    enabled = dist.is_available() and dist.is_initialized()
-    return enabled, dist.get_rank() if enabled else 0, dist.get_world_size() if enabled else 1
-
-
-def _raw(model):
-    return model.module if isinstance(model, DistributedDataParallel) else model
 
 
 def _grokfast_modules(model, scope):
@@ -123,17 +120,40 @@ def _loader_kwargs(data_cfg):
     return kwargs
 
 
+def _is_no_decay(name, parameter):
+    return (
+        parameter.ndim <= 1
+        or name.endswith(".bias")
+        or "norm" in name.lower()
+        or "extra_tokens" in name
+    )
+
+
+def _split_decay_groups(module, lr, weight_decay, group_name):
+    decay, no_decay = [], []
+    for name, parameter in module.named_parameters():
+        if not parameter.requires_grad:
+            continue
+        if _is_no_decay(name, parameter):
+            no_decay.append(parameter)
+        else:
+            decay.append(parameter)
+    groups = []
+    if decay:
+        groups.append({"params": decay, "lr": lr, "weight_decay": weight_decay, "group": group_name})
+    if no_decay:
+        groups.append({"params": no_decay, "lr": lr, "weight_decay": 0.0, "group": group_name})
+    return groups
+
+
 def _optimizer(model, cfg, frozen):
-    if frozen:
-        parameters = [parameter for parameter in model.head.parameters() if parameter.requires_grad]
-        return torch.optim.AdamW(parameters, lr=float(cfg["head_lr"]),
-                                 weight_decay=float(cfg.get("weight_decay", 0.0)),
-                                 betas=tuple(cfg.get("betas", (0.9, 0.999))))
-    return torch.optim.AdamW([
-        {"params": model.backbone.parameters(), "lr": float(cfg["backbone_lr"])},
-        {"params": model.head.parameters(), "lr": float(cfg["head_lr"])},
-    ], weight_decay=float(cfg.get("weight_decay", 0.0)),
-       betas=tuple(cfg.get("betas", (0.9, 0.999))))
+    wd = float(cfg.get("weight_decay", 0.0))
+    betas = tuple(cfg.get("betas", (0.9, 0.999)))
+    groups = []
+    if not frozen:
+        groups.extend(_split_decay_groups(model.backbone, float(cfg["backbone_lr"]), wd, "backbone"))
+    groups.extend(_split_decay_groups(model.head, float(cfg["head_lr"]), wd, "head"))
+    return torch.optim.AdamW(groups, betas=betas)
 
 
 def _criterion(task, optimization, train_dataset, num_class, device):
@@ -236,22 +256,26 @@ def _regression_metrics(predictions, targets):
 
 
 def _checkpoint(path, model, optimizer, scheduler, epoch, best_score, history, args,
-                grokfast_grads=None, stale_epochs=0):
-    torch.save({
+                grokfast_grads=None, stale_epochs=0, scaler=None):
+    atomic_torch_save({
         "schema_version": 2, "modality": "audio", "stage": "finetune",
         "epoch": epoch, "encoder": _raw(model).backbone.state_dict(),
         "task_head": _raw(model).head.state_dict(), "optimizer": optimizer.state_dict(),
-        "scheduler": scheduler.state_dict(), "best_score": best_score,
+        "scheduler": scheduler.state_dict(),
+        "scaler": scaler.state_dict() if scaler is not None and scaler.is_enabled() else None,
+        "best_score": best_score,
         "history": history, "stale_epochs": stale_epochs, "grokfast_grads": grokfast_grads, "args": args,
     }, path)
 
 
-def _restore(path, model, optimizer, scheduler):
+def _restore(path, model, optimizer, scheduler, scaler=None):
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
     model.backbone.load_state_dict(checkpoint["encoder"], strict=True)
     model.head.load_state_dict(checkpoint["task_head"], strict=True)
     optimizer.load_state_dict(checkpoint["optimizer"])
     scheduler.load_state_dict(checkpoint["scheduler"])
+    if scaler is not None and scaler.is_enabled() and checkpoint.get("scaler") is not None:
+        scaler.load_state_dict(checkpoint["scaler"])
     return checkpoint
 
 
@@ -300,7 +324,7 @@ def _run_epoch(model, loader, criterion, optimizer, scaler, device, task, traini
             if training:
                 scaler.scale(loss).backward()
                 scaler.unscale_(optimizer)
-                if grokfast_enabled:
+                if grokfast_enabled and grads_are_finite(grokfast_modules):
                     grokfast_grads = gradfilter_ema(
                         grokfast_modules, grads=grokfast_grads,
                         alpha=grokfast_alpha, lamb=grokfast_lambda,
@@ -412,6 +436,11 @@ def main(args):
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=max(1, epochs), eta_min=float(opt_cfg.get("final_lr", 0.0))
     )
+    dtype_name = str(meta.get("dtype", "bfloat16")).lower()
+    amp_dtype = torch.bfloat16 if dtype_name == "bfloat16" else torch.float16
+    mixed = device.type == "cuda" and dtype_name in {"bfloat16", "float16"}
+    scaler = torch.amp.GradScaler("cuda", enabled=mixed and dtype_name == "float16")
+
     patience = early_stopping_patience(args)
     stale = 0
     start_epoch = 0
@@ -420,7 +449,7 @@ def main(args):
     history = []
     grokfast_grads = None
     if will_resume:
-        checkpoint = _restore(latest_path, model, optimizer, scheduler)
+        checkpoint = _restore(latest_path, model, optimizer, scheduler, scaler=scaler)
         start_epoch = int(checkpoint["epoch"])
         best_score = float(checkpoint.get("best_score", best_score))
         history = checkpoint.get("history", [])
@@ -432,11 +461,6 @@ def main(args):
             )
         if is_main:
             LOGGER.info("Resumed audio fine-tuning checkpoint %s at epoch %d", latest_path, start_epoch)
-    elif (logs_dir / "history.csv").is_file():
-        try:
-            history = history_from_csv(logs_dir / "history.csv")
-        except (ValueError, OSError):
-            history = []
 
     if distributed:
         model = DistributedDataParallel(model, device_ids=[0] if device.type == "cuda" else None,
@@ -450,10 +474,6 @@ def main(args):
         if not math.isfinite(validation_timeout) or validation_timeout <= 0:
             raise ValueError("meta.validation_timeout must be finite and positive")
         validation_group = dist.new_group(backend="gloo", timeout=timedelta(seconds=validation_timeout))
-    dtype_name = str(meta.get("dtype", "bfloat16")).lower()
-    amp_dtype = torch.bfloat16 if dtype_name == "bfloat16" else torch.float16
-    mixed = device.type == "cuda" and dtype_name in {"bfloat16", "float16"}
-    scaler = torch.amp.GradScaler("cuda", enabled=mixed and dtype_name == "float16")
 
     if task == "classification" and (not isinstance(num_class, int) or num_class < 2):
         raise ValueError("classification requires data.num_class >= 2")
@@ -507,9 +527,11 @@ def main(args):
             val_truth, val_paths = val_result[3], val_result[2]
             train_outputs = np.concatenate(sum((item[4] for item in gathered), []), axis=0)
             val_outputs = np.concatenate(val_result[4], axis=0)
-            row = {"epoch": epoch + 1, "train_loss": train_loss, "val_loss": val_loss,
-                   "backbone_lr": optimizer.param_groups[0]["lr"],
-                   "head_lr": optimizer.param_groups[-1]["lr"]}
+            row = {
+                "epoch": epoch + 1, "train_loss": train_loss, "val_loss": val_loss,
+                "backbone_lr": next((g["lr"] for g in optimizer.param_groups if g.get("group") == "backbone"), 0.0),
+                "head_lr": next((g["lr"] for g in optimizer.param_groups if g.get("group") == "head"), 0.0),
+            }
             if task == "classification":
                 train_metrics, _, train_predictions, train_probabilities = classification_metrics(
                     train_truth, train_outputs, num_class
@@ -591,12 +613,14 @@ def main(args):
             if improved:
                 _checkpoint(
                     folder / "best.pt", model, optimizer, scheduler,
-                    epoch + 1, best_score, history, args, grokfast_grads=grokfast_grads, stale_epochs=stale,
+                    epoch + 1, best_score, history, args,
+                    grokfast_grads=grokfast_grads, stale_epochs=stale, scaler=scaler,
                 )
             if save_latest:
                 _checkpoint(
                     latest_path, model, optimizer, scheduler,
-                    epoch + 1, best_score, history, args, grokfast_grads=grokfast_grads, stale_epochs=stale,
+                    epoch + 1, best_score, history, args,
+                    grokfast_grads=grokfast_grads, stale_epochs=stale, scaler=scaler,
                 )
             if task == "classification":
                 LOGGER.info(

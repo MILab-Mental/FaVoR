@@ -56,6 +56,12 @@ class ModelEMA:
 
     def load_state_dict(self, state):
         shadow = state.get("shadow", state)
-        self.shadow = OrderedDict((k, v.to(self.device or "cpu")) for k, v in shadow.items())
+        restored = OrderedDict()
+        for k, v in shadow.items():
+            target_dev = self.device if self.device is not None else (
+                self.shadow[k].device if k in self.shadow else "cpu"
+            )
+            restored[k] = v.to(target_dev)
+        self.shadow = restored
         self.num_updates = int(state.get("num_updates", 0))
         self.last_step = int(state.get("last_step", 0))

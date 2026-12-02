@@ -20,16 +20,13 @@ from models.video_lejepa import (
     LeJEPALoss,
     ModelEMA,
     build_video_lejepa,
-    embedding_statistics,
     load_vjepa_encoder,
 )
+from models.video_lejepa.loss import RankMeBuffer
 from utils.distributed import init_distributed
+from utils.train_common import atomic_torch_save, unwrap_model as _unwrap
 
 logger = logging.getLogger(__name__)
-
-
-def _unwrap(model):
-    return model.module if hasattr(model, "module") else model
 
 
 def _reduce_mean(value):
@@ -56,23 +53,33 @@ def _schedule(step, total_steps, warmup_steps, start_lr, lr, final_lr, wd, final
 
 def _set_optimizer_values(optimizer, lr, wd):
     for group in optimizer.param_groups:
-        group["lr"] = lr
+        group["lr"] = lr * float(group.get("lr_scale", 1.0))
         if not group.get("WD_exclude", False):
             group["weight_decay"] = wd
 
 
 def _make_optimizer(model, cfg):
-    decay, no_decay = [], []
+    base_lr = float(cfg.get("lr", 4e-4))
+    pre_lr = cfg.get("lr_pretrained")
+    pre_scale = (float(pre_lr) / max(base_lr, 1e-12)) if pre_lr is not None else 1.0
+    buckets = {}
     for name, parameter in model.named_parameters():
         if not parameter.requires_grad:
             continue
-        (no_decay if parameter.ndim == 1 or name.endswith("bias") else decay).append(parameter)
+        is_cls = name == "encoder.cls_token" or name.endswith(".cls_token")
+        no_decay = parameter.ndim <= 1 or name.endswith("bias") or is_cls
+        is_pre = name.startswith("encoder.") and (not is_cls) and (pre_lr is not None)
+        buckets.setdefault((is_pre, no_decay), []).append(parameter)
+    groups = []
+    for (is_pre, no_decay), params in buckets.items():
+        g = {"params": params, "lr_scale": pre_scale if is_pre else 1.0}
+        if no_decay:
+            g["weight_decay"] = 0.0
+            g["WD_exclude"] = True
+        groups.append(g)
     return torch.optim.AdamW(
-        [
-            {"params": decay},
-            {"params": no_decay, "weight_decay": 0.0, "WD_exclude": True},
-        ],
-        lr=float(cfg.get("lr", 4e-4)),
+        groups,
+        lr=base_lr,
         weight_decay=float(cfg.get("weight_decay", 0.04)),
         betas=tuple(cfg.get("betas", (0.9, 0.95))),
         eps=float(cfg.get("eps", 1e-8)),
@@ -155,9 +162,7 @@ def save_checkpoint(path, model, optimizer, scaler, ema, epoch, global_step, arg
         "global_step": int(global_step),
         "config": args,
     }
-    temporary = f"{path}.tmp"
-    torch.save(state, temporary)
-    os.replace(temporary, path)
+    atomic_torch_save(state, path)
 
 
 def load_training_checkpoint(path, model, optimizer=None, scaler=None, ema=None, weights_only=False):
@@ -199,23 +204,40 @@ def main(args):
     model_cfg.setdefault("global_size", data_cfg.get("global_size", data_cfg.get("crop_size", 224)))
     if int(model_cfg.get("tubelet_size", 1)) != 1:
         raise ValueError("VIDEO-LeJEPA benchmark requires model.tubelet_size=1")
-    model = build_video_lejepa(model_cfg)
     init_cfg = model_cfg.get("init", {})
     init_mode = init_cfg.get("mode", "vjepa_checkpoint")
-    if init_mode == "vjepa_checkpoint":
+    if init_mode not in {"vjepa_checkpoint", "scratch"}:
+        raise ValueError(f"model.init.mode must be vjepa_checkpoint or scratch, got {init_mode!r}")
+
+    history_path = folder / "history.csv"
+    latest = folder / "latest.pt"
+    resume_path = meta.get("read_checkpoint")
+    if meta.get("load_checkpoint", True) and latest.exists():
+        resume_path = latest
+    will_resume = bool(
+        resume_path
+        and Path(resume_path).exists()
+        and Path(resume_path) != Path(init_cfg.get("checkpoint", ""))
+    )
+
+    model = build_video_lejepa(model_cfg)
+    if not will_resume and init_mode == "vjepa_checkpoint" and (world_size == 1 or rank == 0):
         checkpoint_path = init_cfg.get("checkpoint", "CKPT/vjepa2/vitl.pt")
         load_vjepa_encoder(model.encoder, checkpoint_path, init_cfg.get("min_load_ratio", 0.90))
-    elif init_mode != "scratch":
-        raise ValueError(f"model.init.mode must be vjepa_checkpoint or scratch, got {init_mode!r}")
     model.to(device)
+    if world_size > 1:
+        if device.type == "cuda":
+            model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)
+        model = DistributedDataParallel(model, device_ids=[0] if device.type == "cuda" else None)
+    raw_model = _unwrap(model)
 
-    optimizer = _make_optimizer(model, opt_cfg)
+    optimizer = _make_optimizer(raw_model, opt_cfg)
     dtype_name = str(meta.get("dtype", "bfloat16")).lower()
     amp_dtype = torch.bfloat16 if dtype_name == "bfloat16" else torch.float16
     amp_enabled = device.type == "cuda" and dtype_name in ("bfloat16", "float16")
     scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled and amp_dtype == torch.float16)
     ema = ModelEMA(
-        model,
+        raw_model,
         decay=ema_cfg.get("decay", 0.9999),
         update_every=ema_cfg.get("update_every", 32),
         device=ema_cfg.get("device", device),
@@ -236,26 +258,22 @@ def main(args):
     warmup_steps = int(float(opt_cfg.get("warmup", 0)) * optimizer_steps_per_epoch)
 
     start_epoch = global_step = 0
-    history_path = folder / "history.csv"
-    latest = folder / "latest.pt"
-    resume_path = meta.get("read_checkpoint")
-    if meta.get("load_checkpoint", True) and latest.exists():
-        resume_path = latest
-    if resume_path and Path(resume_path).exists() and Path(resume_path) != Path(init_cfg.get("checkpoint", "")):
+    if will_resume:
         reset_epoch = bool(meta.get("reset_epoch", False))
         start_epoch, global_step, message = load_training_checkpoint(
-            resume_path, model, optimizer, scaler, ema, weights_only=reset_epoch
+            resume_path, raw_model, optimizer, scaler, ema, weights_only=reset_epoch
         )
         if rank == 0 and not reset_epoch:
             _trim_history(history_path, start_epoch, global_step)
         logger.info("resumed VIDEO-LeJEPA from %s: %s", resume_path, message)
 
-    if world_size > 1:
-        model = DistributedDataParallel(model, device_ids=[0] if device.type == "cuda" else None)
-
     save_every = int(meta.get("save_every_freq", 1))
-    log_freq = int(meta.get("log_freq", 10))
+    log_freq = max(1, int(meta.get("log_freq", 10)))
     clip_grad = float(opt_cfg.get("clip_grad_norm", 1.0))
+    rankme_buf = RankMeBuffer(max_samples=256)
+    last_stats = None
+    last_lr = float(opt_cfg.get("start_lr", opt_cfg.get("lr", 4e-4)))
+    last_wd = float(opt_cfg.get("weight_decay", 0.04))
     model.train()
     optimizer.zero_grad(set_to_none=True)
 
@@ -272,36 +290,46 @@ def main(args):
             global_video = batch["global_video"].to(device, non_blocking=True)
             local_video = batch["local_video"].to(device, non_blocking=True)
             should_step = (iteration + 1) % accumulation == 0 or iteration + 1 == ipe
+            accum_steps = min(accumulation, ipe - (iteration // accumulation) * accumulation)
             sync_context = nullcontext() if should_step or not hasattr(model, "no_sync") else model.no_sync()
             with sync_context:
                 with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
                     embeddings = model(global_video, local_video)
-                    losses = criterion(embeddings)
-                    scaled_loss = losses["loss"] / accumulation
+                with torch.autocast(device_type=device.type, enabled=False):
+                    losses = criterion(embeddings.float())
+                    scaled_loss = losses["loss"] / accum_steps
                 scaler.scale(scaled_loss).backward()
 
             grad_norm = torch.tensor(float("nan"), device=device)
-            current_lr = optimizer.param_groups[0]["lr"]
-            current_wd = optimizer.param_groups[0]["weight_decay"]
+            current_lr = last_lr
+            current_wd = last_wd
             if should_step:
                 scaler.unscale_(optimizer)
                 grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), clip_grad)
-                global_step += 1
+                next_step = global_step + 1
                 current_lr, current_wd = _schedule(
-                    global_step, total_steps, warmup_steps,
+                    next_step, total_steps, warmup_steps,
                     float(opt_cfg.get("start_lr", 1e-4)), float(opt_cfg.get("lr", 4e-4)),
                     float(opt_cfg.get("final_lr", opt_cfg.get("lr", 4e-4))),
                     float(opt_cfg.get("weight_decay", 0.04)),
                     float(opt_cfg.get("final_weight_decay", opt_cfg.get("weight_decay", 0.04))),
                 )
                 _set_optimizer_values(optimizer, current_lr, current_wd)
+                last_lr, last_wd = current_lr, current_wd
+                prev_scale = scaler.get_scale() if scaler.is_enabled() else None
                 scaler.step(optimizer)
                 scaler.update()
                 optimizer.zero_grad(set_to_none=True)
-                if ema is not None:
-                    ema.update(model, global_step)
+                if prev_scale is None or scaler.get_scale() >= prev_scale:
+                    global_step = next_step
+                    if ema is not None:
+                        ema.update(model, global_step)
 
-            stats = embedding_statistics(embeddings.detach())
+            rankme_buf.append(embeddings[:, 0])
+            log_due = (iteration % log_freq == 0 or iteration + 1 == ipe)
+            if log_due or last_stats is None:
+                last_stats = rankme_buf.compute(device=device)
+            stats = last_stats
             elapsed = max(time.perf_counter() - window_start, 1e-9)
             clips_per_second = global_video.shape[0] * world_size / elapsed
             window_start = time.perf_counter()

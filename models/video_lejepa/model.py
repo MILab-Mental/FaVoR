@@ -95,15 +95,16 @@ def load_vjepa_encoder(encoder, checkpoint_path, min_load_ratio=0.90):
             compatible[key] = value
 
     # A tubelet-2 Conv3d checkpoint can initialize tubelet-1 without changing
-    # the requested architecture: average the temporal kernel into one slice.
+    # the requested architecture: sum the temporal kernel into one slice so
+    # static-frame outputs keep the same scale relative to bias and LayerNorm.
     conv_key = "patch_embed.proj.weight"
     for raw_key, source_shape, target_shape in list(mismatched):
         if _strip_encoder_prefix(raw_key) == conv_key:
             value = source[raw_key]
             if value.ndim == 5 and target[conv_key].ndim == 5 and value.shape[:2] == target[conv_key].shape[:2] and value.shape[3:] == target[conv_key].shape[3:] and target[conv_key].shape[2] == 1:
-                compatible[conv_key] = value.mean(dim=2, keepdim=True)
+                compatible[conv_key] = value.sum(dim=2, keepdim=True)
                 mismatched.remove((raw_key, source_shape, target_shape))
-                logger.info("converted %s temporal kernel %s -> %s by averaging", raw_key, source_shape, target_shape)
+                logger.info("converted %s temporal kernel %s -> %s by summing", raw_key, source_shape, target_shape)
                 break
 
     # FAVOR's absolute positional embeddings contain patch positions only.

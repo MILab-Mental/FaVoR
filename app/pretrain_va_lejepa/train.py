@@ -108,7 +108,7 @@ def _write_curves(path, output):
         rows = list(csv.DictReader(handle))
     fig, ax = plt.subplots(figsize=(9, 5))
     for key in rows[0]:
-        if key == 'loss' or key.endswith('_loss'):
+        if key == 'loss' or key.endswith('_loss') or key.startswith('loss_'):
             ax.plot([int(r['step']) for r in rows], [float(r[key]) for r in rows], label=key)
     ax.set(xlabel='optimizer step', ylabel='loss')
     ax.legend()
@@ -149,7 +149,7 @@ def main(args):
         args['model'], args['data'],
         initialize=(not resume or need_init_anchor) and (not distributed or rank == 0),
     ).to(device)
-    is_v2 = raw_bridge = (getattr(model, 'bridge', 'concat_transformer') == 'bicross_bottleneck')
+    is_v2 = (getattr(model, 'bridge', 'concat_transformer') == 'bicross_bottleneck')
     if distributed:
         # Broadcast before EMA initialization so every rank shadows identical weights.
         model = DDP(model, device_ids=[0] if device.type == 'cuda' else None, find_unused_parameters=is_v2)
@@ -288,8 +288,16 @@ def main(args):
                     raw.video_encoder.eval()
                     raw.audio_encoder.eval()
                 else:
-                    raw.video_encoder.train()
-                    raw.audio_encoder.train()
+                    if any(p.requires_grad for p in raw.video_encoder.parameters()):
+                        raw.video_encoder.train()
+                    else:
+                        raw.video_encoder.eval()
+                    if any(p.requires_grad for p in raw.audio_encoder.parameters()):
+                        raw.audio_encoder.train()
+                        if freeze_audio_cnn:
+                            raw.audio_encoder.backbone.feature_extractor.eval()
+                    else:
+                        raw.audio_encoder.eval()
             use_anc = (init_encoders if (is_v2 and not encoders_frozen and init_encoders is not None and ((step + 1) % anchor_every == 0)) else None)
             with sync:
                 with torch.autocast(device.type, dtype=amp_dtype, enabled=mixed):
@@ -369,8 +377,9 @@ def main(args):
                         _append_csv(folder / 'logs/data_skips.csv', skip_summary)
                         if is_v2:
                             LOGGER.info(
-                                'step=%d/%d loss=%.4f cmV=%.4f cmA=%.4f gl=%.4f sig=%.4f/%.4f anc=%.4f geom=%.4f pros=%.4f r2V=%.2f r2A=%.2f r2G=%.2f r2P=%.2f std=%.3f rnk=%.1f/%.1f clips/s=%.1f',
+                                'step=%d/%d loss=%.4f cmV=%.4f cmA=%.4f gl=%.4f invM=%.4f invT=%.4f sig=%.4f/%.4f anc=%.4f geom=%.4f pros=%.4f r2V=%.2f r2A=%.2f r2G=%.2f r2P=%.2f std=%.3f rnk=%.1f/%.1f clips/s=%.1f',
                                 step, total, row['loss'], row['loss_cm_v'], row['loss_cm_a'], row['loss_gl'],
+                                row.get('loss_inv_m', 0.0), row.get('loss_inv_tok', 0.0),
                                 row['loss_sig_glob'], row['loss_sig_tok'], row['loss_anc'], row['loss_geom'], row['loss_pros'],
                                 row['r2_cm_v'], row['r2_cm_a'], row['r2_geom'], row['r2_pros'],
                                 row['embedding_std'], row['rankme_pooled'], row['rankme_tok'], row['samples_per_second'],

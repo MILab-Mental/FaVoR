@@ -38,6 +38,7 @@ from utils.classification_metrics import (
 from utils.early_stopping import early_stopping_patience, stale_epochs_from_history
 from utils.progress import progress_ncols
 from utils.instance_evaluation import predict_instance_batch
+from utils.train_common import dist_state as _distributed_state, grads_are_finite, unwrap_model as _unwrap
 
 
 LOGGER = logging.getLogger(__name__)
@@ -56,15 +57,6 @@ class DistributedEvaluationSampler(Sampler):
 
     def __len__(self):
         return max(0, (len(self.dataset) - self.rank + self.world_size - 1) // self.world_size)
-
-
-def _distributed_state():
-    enabled = dist.is_available() and dist.is_initialized()
-    return enabled, dist.get_rank() if enabled else 0, dist.get_world_size() if enabled else 1
-
-
-def _unwrap(module):
-    return module.module if isinstance(module, DistributedDataParallel) else module
 
 
 def _move_clips(clips, device):
@@ -117,7 +109,10 @@ def _save_checkpoint(path, epoch, encoder, task_head, optimizer, scaler, schedul
         "grokfast_grads": grokfast_grads,
         "args": args,
     }
-    torch.save(state, path)
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    torch.save(state, tmp)
+    os.replace(tmp, path)
 
 
 def _regression_extra_metrics(predictions, targets):
@@ -331,6 +326,7 @@ def main(args):
         final_wd=final_wd,
         final_lr=final_lr,
         mixed_precision=mixed_precision,
+        use_scaler=(mixed_precision and amp_dtype == torch.float16),
         betas=betas,
         eps=eps,
         frozen_encoder=frozen_encoder,
@@ -375,11 +371,6 @@ def main(args):
             grokfast_grads = checkpoint.get("grokfast_grads")
         if is_main:
             LOGGER.info("Resumed fine-tuning checkpoint %s at epoch %d", latest_path, start_epoch)
-    elif (logs_dir / "history.csv").is_file():
-        try:
-            history = history_from_csv(logs_dir / "history.csv")
-        except (ValueError, OSError):
-            history = []
 
     if distributed and not frozen_encoder:
         encoder = DistributedDataParallel(encoder, device_ids=[0] if device.type == "cuda" else None, find_unused_parameters=False)
@@ -397,8 +388,14 @@ def main(args):
                 f"but found {invalid_labels}. CSV {label_column!r} labels must be in [1, {num_class}]."
             )
         counts = Counter(train_dataset.labels)
-        weights = torch.tensor([1.0 / max(1, counts[index]) for index in range(num_class)], device=device)
-        criterion = nn.CrossEntropyLoss(weight=weights / weights.sum() * num_class)
+        weights = torch.tensor(
+            [1.0 / counts[index] if counts[index] > 0 else 0.0 for index in range(num_class)],
+            dtype=torch.float32, device=device,
+        )
+        present = int((weights > 0).sum().item())
+        if present > 0:
+            weights = weights / weights.sum() * present
+        criterion = nn.CrossEntropyLoss(weight=weights)
         # import math
         # counts = Counter(train_dataset.labels)
         # weights = torch.tensor(
@@ -459,6 +456,8 @@ def main(args):
             labels = labels.to(device, non_blocking=True)
             labels = labels.long() if task == "classification" else labels.float()
             optimizer.zero_grad(set_to_none=True)
+            scheduler.step()
+            wd_scheduler.step()
             with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=mixed_precision):
                 outputs = _task_outputs(encoder, task_head, clips, frozen_encoder)
                 loss = criterion(outputs if higher_is_better else outputs.squeeze(-1), labels)
@@ -468,19 +467,23 @@ def main(args):
             else:
                 loss.backward()
             if grokfast_enabled:
-                grokfast_grads = gradfilter_ema(
-                    {"encoder": _unwrap(encoder), "task_head": _unwrap(task_head)},
-                    grads=grokfast_grads,
-                    alpha=grokfast_alpha,
-                    lamb=grokfast_lambda,
-                )
+                gf_modules = {"encoder": _unwrap(encoder), "task_head": _unwrap(task_head)}
+                if grads_are_finite(gf_modules):
+                    grokfast_grads = gradfilter_ema(
+                        gf_modules,
+                        grads=grokfast_grads,
+                        alpha=grokfast_alpha,
+                        lamb=grokfast_lambda,
+                    )
             if scaler is not None:
+                prev_scale = scaler.get_scale()
                 scaler.step(optimizer)
                 scaler.update()
+                if scaler.get_scale() < prev_scale:
+                    scheduler._step = max(0.0, scheduler._step - 1.0)
+                    wd_scheduler._step = max(0.0, wd_scheduler._step - 1.0)
             else:
                 optimizer.step()
-            scheduler.step()
-            wd_scheduler.step()
             train_stats += torch.tensor([loss.detach().item() * len(labels), len(labels)], dtype=torch.float64, device=device)
             train_paths.extend(paths)
             train_truth.extend(labels.detach().cpu().tolist())

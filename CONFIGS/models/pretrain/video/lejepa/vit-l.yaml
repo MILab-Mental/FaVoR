@@ -7,7 +7,7 @@ model:
   use_silu: false
   wide_silu: true
   use_activation_checkpointing: true
-  token_drop_rate: 0.95
+  token_drop_rate: 0.75
   attn_mode: block_causal
   projector:
     hidden_dim: 2048

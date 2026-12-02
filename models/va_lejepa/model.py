@@ -30,17 +30,20 @@ class MultiLayerInputAdapter(nn.Module):
         self.audio_layers = tuple(int(i) for i in cfg.get('audio_out_layers', [0, 2, 4, 6, 8]))
         self.video_mix = LayerWeightedMix(len(self.video_layers), video_dim)
         self.audio_mix = LayerWeightedMix(len(self.audio_layers), audio_dim)
+        coord_scale = float(cfg.get('coord_scale', 1.0))
         self.video_comp = DynamicSpatialQueryCompressor(
             in_dim=video_dim, out_dim=common_dim,
             num_queries=int(cfg.get('video_queries', 4)),
             nhead=int(cfg.get('spatial_nhead', 8)),
             use_dynamic_delta=bool(cfg.get('use_dynamic_delta', True)),
             use_spatial_prior=bool(cfg.get('use_spatial_prior', True)),
+            coord_scale=coord_scale,
         )
         self.audio_comp = VADAwareAudioQueryCompressor(
             in_dim=audio_dim, out_dim=common_dim,
             num_queries=int(cfg.get('audio_queries', 2)),
             use_vad_bias=bool(cfg.get('use_vad_bias', True)),
+            coord_scale=coord_scale,
         )
 
 
@@ -96,7 +99,8 @@ class VALeJEPA(nn.Module):
                 num_latents=int(first_cfg.get('num_latents', 8)),
                 v_layers=len(in_cfg.get('video_out_layers', [7, 11, 15, 19, 23])),
                 a_layers=len(in_cfg.get('audio_out_layers', [0, 2, 4, 6, 8])),
-                enc_dim=video_encoder.embed_dim,
+                v_enc_dim=video_encoder.embed_dim,
+                a_enc_dim=audio_encoder.embed_dim,
             )
         self.initialization_report = {}
 

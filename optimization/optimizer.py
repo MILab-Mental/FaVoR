@@ -14,6 +14,7 @@ def init_ft_opt(
     final_wd=1e-6,
     final_lr=0.0,
     mixed_precision=False,
+    use_scaler=None,
     ipe_scale=1.0,
     betas=(0.9, 0.999),
     eps=1e-8,
@@ -59,7 +60,7 @@ def init_ft_opt(
     if not param_groups:
         raise ValueError("No trainable fine-tuning parameters were supplied.")
 
-    optimizer = torch.optim.AdamW(param_groups, betas=betas, eps=eps)
+    optimizer = torch.optim.AdamW(param_groups, lr=float(start_lr), betas=betas, eps=eps)
     scheduler = WarmupCosineSchedule(
         optimizer,
         warmup_steps=int(warmup * iterations_per_epoch),
@@ -74,7 +75,8 @@ def init_ft_opt(
         final_wd=final_wd,
         T_max=int(ipe_scale * num_epochs * iterations_per_epoch),
     )
-    scaler = torch.cuda.amp.GradScaler() if mixed_precision else None
+    enable_scaler = mixed_precision if use_scaler is None else bool(use_scaler)
+    scaler = torch.amp.GradScaler("cuda") if enable_scaler else None
     return optimizer, scaler, scheduler, wd_scheduler
 
 
@@ -91,27 +93,29 @@ def init_opt(
     final_wd=1e-6,
     final_lr=0.0,
     mixed_precision=False,
+    use_scaler=None,
     ipe_scale=1.25,
     betas=(0.9, 0.999),
     eps=1e-8,
     zero_init_bias_wd=True,
 ):
-    param_groups = [
-        {"params": (p for n, p in encoder.named_parameters() if ("bias" not in n) and (len(p.shape) != 1))},
-        {"params": (p for n, p in predictor.named_parameters() if ("bias" not in n) and (len(p.shape) != 1))},
+    raw_groups = [
+        {"params": [p for n, p in encoder.named_parameters() if p.requires_grad and ("bias" not in n) and (len(p.shape) != 1)]},
+        {"params": [p for n, p in predictor.named_parameters() if p.requires_grad and ("bias" not in n) and (len(p.shape) != 1)]},
         {
-            "params": (p for n, p in encoder.named_parameters() if ("bias" in n) or (len(p.shape) == 1)),
+            "params": [p for n, p in encoder.named_parameters() if p.requires_grad and (("bias" in n) or (len(p.shape) == 1))],
             "WD_exclude": zero_init_bias_wd,
             "weight_decay": 0,
         },
         {
-            "params": (p for n, p in predictor.named_parameters() if ("bias" in n) or (len(p.shape) == 1)),
+            "params": [p for n, p in predictor.named_parameters() if p.requires_grad and (("bias" in n) or (len(p.shape) == 1))],
             "WD_exclude": zero_init_bias_wd,
             "weight_decay": 0,
         },
     ]
+    param_groups = [g for g in raw_groups if g["params"]]
 
-    optimizer = torch.optim.AdamW(param_groups, betas=betas, eps=eps)
+    optimizer = torch.optim.AdamW(param_groups, lr=float(start_lr), betas=betas, eps=eps)
     if not is_anneal:
         scheduler = WarmupCosineSchedule(
             optimizer,
@@ -134,5 +138,6 @@ def init_opt(
         final_wd=final_wd,
         T_max=int(ipe_scale * num_epochs * iterations_per_epoch),
     )
-    scaler = torch.cuda.amp.GradScaler() if mixed_precision else None
+    enable_scaler = mixed_precision if use_scaler is None else bool(use_scaler)
+    scaler = torch.amp.GradScaler("cuda") if enable_scaler else None
     return optimizer, scaler, scheduler, wd_scheduler

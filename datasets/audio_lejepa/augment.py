@@ -14,10 +14,11 @@ def _enabled(config, generator):
     return bool(config.get("enabled", False)) and _draw(generator) < float(config.get("probability", 1.0))
 
 
-def augment_local_waveform(waveform, cfg, *, generator=None):
+def augment_local_waveform(waveform, cfg, *, generator=None, valid_length=None, return_valid_length=False):
     """Return a fixed-length augmented waveform and occurrence indicators."""
     output = waveform.clone()
     target_length = output.numel()
+    cur_valid = target_length if valid_length is None else int(max(0, min(target_length, valid_length)))
     occurred = {"gain": False, "speed": False, "polarity": False, "time_mask": False}
 
     gain = cfg.get("gain", {})
@@ -37,12 +38,17 @@ def augment_local_waveform(waveform, cfg, *, generator=None):
         output = F.interpolate(
             output.view(1, 1, -1), size=changed_length, mode="linear", align_corners=False
         ).view(-1)
+        valid_after = int(round(cur_valid / rate))
         if changed_length < target_length:
             output = F.pad(output, (0, target_length - changed_length))
+            cur_valid = min(target_length, valid_after)
         elif changed_length > target_length:
-            maximum_start = changed_length - target_length
-            start = int(_draw(generator) * (maximum_start + 1))
+            maximum_start = max(0, min(changed_length - target_length, valid_after - target_length))
+            start = int(_draw(generator) * (maximum_start + 1)) if maximum_start > 0 else 0
             output = output[start:start + target_length]
+            cur_valid = max(0, min(target_length, valid_after - start))
+        else:
+            cur_valid = min(target_length, valid_after)
         occurred["speed"] = True
 
     polarity = cfg.get("polarity", {})
@@ -59,5 +65,7 @@ def augment_local_waveform(waveform, cfg, *, generator=None):
         start = int(_draw(generator) * max(target_length - width + 1, 1))
         output[start:start + width] = 0
         occurred["time_mask"] = True
+    if return_valid_length:
+        return output, occurred, cur_valid
     return output, occurred
 

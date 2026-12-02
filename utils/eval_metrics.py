@@ -128,14 +128,20 @@ def _force_math_sdpa():
 
     class _MathOnlySDPA:
         def __enter__(self):
+            self._prev = (
+                backends.flash_sdp_enabled(),
+                backends.mem_efficient_sdp_enabled(),
+                backends.math_sdp_enabled(),
+            )
             backends.enable_flash_sdp(False)
             backends.enable_mem_efficient_sdp(False)
             backends.enable_math_sdp(True)
 
         def __exit__(self, *exc):
-            backends.enable_flash_sdp(True)
-            backends.enable_mem_efficient_sdp(True)
-            backends.enable_math_sdp(True)
+            flash_on, mem_on, math_on = self._prev
+            backends.enable_flash_sdp(flash_on)
+            backends.enable_mem_efficient_sdp(mem_on)
+            backends.enable_math_sdp(math_on)
             return False
 
     backends.sdp_kernel = _MathOnlySDPA
@@ -184,11 +190,17 @@ class _CenterCropTransform(object):
         if x.ndim != 4 or x.shape[-1] not in (1, 3, 4):
             raise ValueError(f"Unexpected clip layout {tuple(x.shape)} (expected T,H,W,C)")
         x = x.permute(3, 0, 1, 2)  # C, T, H, W
-        _, _, H, W = x.shape
+        if x.shape[0] == 4:
+            x = x[:3]
+        elif x.shape[0] == 1:
+            x = x.expand(3, -1, -1, -1)
+        _, T_len, H, W = x.shape
         if H != self.crop_size or W != self.crop_size:
             scale = max(self.crop_size / H, self.crop_size / W)
+            new_h = max(self.crop_size, int(round(H * scale)))
+            new_w = max(self.crop_size, int(round(W * scale)))
             x = F.interpolate(
-                x.unsqueeze(0), scale_factor=(1.0, scale, scale), mode="trilinear", align_corners=False
+                x.unsqueeze(0), size=(T_len, new_h, new_w), mode="trilinear", align_corners=False
             ).squeeze(0)
             _, _, H, W = x.shape
             y0 = max(0, (H - self.crop_size) // 2)
@@ -236,12 +248,12 @@ def _copy_dataset_deterministic(source, transform):
 # RankMe math
 # --------------------------------------------------------------------------- #
 def rankme_metrics(Z: torch.Tensor) -> T.Dict[str, float]:
-    """RankMe + auxiliary statistics of a (already column mean-centered) Z [N,D].
+    """RankMe (Garrido et al. ICML 2023) + centered variance/top-SV stats of Z [N, D].
 
     Returns dict with:
-      rankme_global  - exp(-sum p_i log p_i)
-      var_global     - mean per-feature sample variance (= total energy / D)
-      top_sv_energy  - sigma_1^2 / sum sigma_i^2   (1.0 -> fully rank-collapsed)
+      rankme_global  - exp(-sum p_i log p_i) on uncentered Z
+      var_global     - mean per-feature variance (ddof=0)
+      top_sv_energy  - sigma_1^2 / sum sigma_i^2 on centered Z (nan on zero collapse)
     SVD is run in fp64 on CPU for stability regardless of the source dtype.
     """
     Z = Z.detach().double().cpu()
@@ -250,24 +262,32 @@ def rankme_metrics(Z: torch.Tensor) -> T.Dict[str, float]:
     n, d = Z.shape
     if n == 0 or d == 0:
         return {"rankme_global": float("nan"), "var_global": float("nan"), "top_sv_energy": float("nan")}
-    var_global = float(Z.var(dim=0).mean().clamp_min(0.0))
-    sv = torch.linalg.svdvals(Z)  # descending
-    s2 = (sv * sv).clamp_min(0.0)
-    total = float(s2.sum().clamp_min(_LOG_EPS))
-    p = (s2 / total).clamp_min(_LOG_EPS)
-    rankme = float(torch.exp(-(p * p.log()).sum()))
-    top_sv_energy = float((s2[0] / total).clamp(max=1.0)) if s2.numel() else float("nan")
+    var_global = float(Z.var(dim=0, unbiased=False).mean().clamp_min(0.0))
+    sv_raw = torch.linalg.svdvals(Z).clamp_min(0.0)
+    raw_sum = float(sv_raw.sum())
+    if raw_sum <= 1e-14:
+        rankme = float("nan")
+    else:
+        p = sv_raw / raw_sum
+        p = p[p > 0]
+        rankme = float(torch.exp(-(p * p.log()).sum()))
+    Zc = Z - Z.mean(dim=0, keepdim=True)
+    sv_c = torch.linalg.svdvals(Zc).clamp_min(0.0)
+    s2 = sv_c * sv_c
+    total_e = float(s2.sum())
+    top_sv_energy = float((s2[0] / total_e).clamp(max=1.0)) if (s2.numel() and total_e > 1e-28) else float("nan")
     return {"rankme_global": rankme, "var_global": var_global, "top_sv_energy": top_sv_energy}
 
 
-def _per_clip_token_rankme(token_feats: torch.Tensor) -> torch.Tensor:
-    """Effective rank of one clip's [n_tok, D] token feature matrix."""
+def _per_clip_token_rankme(token_feats: torch.Tensor) -> float:
+    """Effective rank of one clip's [n_tok, D] token feature matrix (uncentered per RankMe)."""
     t = token_feats.detach().double().cpu()
-    t = t - t.mean(dim=0)
-    sv = torch.linalg.svdvals(t)
-    s2 = (sv * sv).clamp_min(0.0)
-    total = float(s2.sum().clamp_min(_LOG_EPS))
-    p = (s2 / total).clamp_min(_LOG_EPS)
+    sv = torch.linalg.svdvals(t).clamp_min(0.0)
+    sv_sum = float(sv.sum())
+    if sv_sum <= 1e-14:
+        return float("nan")
+    p = sv / sv_sum
+    p = p[p > 0]
     return float(torch.exp(-(p * p.log()).sum()))
 
 
@@ -487,20 +507,20 @@ class PretrainEvalMetrics(object):
             Z_local = torch.cat(global_feats, dim=0)  # fp32 on this device
             Z = _all_gather_rows(Z_local)
             del Z_local
-            # column mean-center then RankMe
-            Zc = Z.double().cpu()
-            Zc = Zc - Zc.mean(dim=0)
-            metrics.update(rankme_metrics(Zc))
+            metrics.update(rankme_metrics(Z.double().cpu()))
             metrics["rankme_samples"] = int(Z.shape[0])
-        if self.use_tokens and token_vals:
-            # Per-clip RankMe values are summed across ranks (each rank scored a
-            # disjoint slice); the mean weights every scored clip equally.
-            total = torch.tensor([float(sum(token_vals)), float(token_count)], dtype=torch.float64)
+        if self.use_tokens:
+            # Every rank must participate in all_reduce even if token_vals is empty on some rank.
+            finite_vals = [v for v in token_vals if np.isfinite(v)]
+            total = torch.tensor(
+                [float(sum(finite_vals)), float(len(finite_vals))],
+                dtype=torch.float64, device=self.device,
+            )
             rank, world = _dist()
             if world > 1:
                 dist.all_reduce(total, op=dist.ReduceOp.SUM)
-            n_scored = int(total[1])
-            metrics["rankme_tokens"] = float(total[0] / n_scored) if n_scored else float("nan")
+            n_scored = int(total[1].item())
+            metrics["rankme_tokens"] = float((total[0] / n_scored).item()) if n_scored else float("nan")
         return metrics
 
     def _make_rankme_loader(self, local_global_idx):
@@ -604,7 +624,17 @@ class PretrainEvalMetrics(object):
                 break
         if len(raw) < 1:
             return None
-        sample = self._mask_collator(raw)  # list of (udata, masks_enc, masks_pred) per fpc
+        py_state = random.getstate()
+        np_state = np.random.get_state()
+        try:
+            with torch.random.fork_rng(devices=[]):
+                random.seed(self.hessian_seed)
+                np.random.seed(self.hessian_seed)
+                torch.manual_seed(self.hessian_seed)
+                sample = self._mask_collator(raw)  # list of (udata, masks_enc, masks_pred) per fpc
+        finally:
+            random.setstate(py_state)
+            np.random.set_state(np_state)
         clips, masks_enc, masks_pred = [], [], []
         for fpc_sample in sample:
             udata, m_enc, m_pred = fpc_sample

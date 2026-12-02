@@ -150,6 +150,12 @@ def _llrd_optimizer(model, opt):
     llrd = float(opt.get('llrd', 1.0))
     if llrd >= 1.0:
         return _optimizer(model, opt)
+    va = model.va if hasattr(model, 'va') else model
+    v_depth = len(getattr(va.video_encoder, 'blocks', ())) or 24
+    a_backbone = getattr(va.audio_encoder, 'backbone', va.audio_encoder)
+    a_ctx_depth = len(getattr(getattr(a_backbone, 'context_encoder', None), 'layers', ())) or 8
+    a_pre_depth = len(getattr(getattr(a_backbone, 'modality_context_encoder', None), 'layers', ())) or 4
+    a_total_depth = a_ctx_depth + a_pre_depth
     lr_keys = {'video': 'lr_video_pretrained', 'audio': 'lr_audio_pretrained', 'new': 'lr_new', 'head': 'lr_head'}
     buckets = {}
     for name, param in model.named_parameters():
@@ -161,35 +167,36 @@ def _llrd_optimizer(model, opt):
             rest = norm_name.removeprefix('video_encoder.')
             if rest.startswith('blocks.'):
                 idx = int(rest.split('.')[1])
-                scale = llrd ** max(0, 23 - idx)
+                depth_exp = max(0, (v_depth - 1) - idx)
             elif rest.startswith('norm.'):
-                scale = 1.0
+                depth_exp = 0
             else:
-                scale = llrd ** 24
+                depth_exp = v_depth
         elif norm_name.startswith('audio_encoder.'):
             family = 'audio'
             rest = norm_name.removeprefix('audio_encoder.backbone.')
             if rest.startswith('context_encoder.layers.'):
                 idx = int(rest.split('.')[2])
-                scale = llrd ** max(0, 7 - idx)
+                depth_exp = max(0, (a_ctx_depth - 1) - idx)
             elif rest.startswith('modality_context_encoder.layers.'):
                 idx = int(rest.split('.')[2])
-                scale = llrd ** max(0, 11 - idx)
+                depth_exp = max(0, (a_total_depth - 1) - idx)
             else:
-                scale = llrd ** 12
+                depth_exp = a_total_depth
         elif not name.startswith('va.') and hasattr(model, 'va'):
-            family, scale = 'head', 1.0
+            family, depth_exp = 'head', 0
         else:
-            family, scale = 'new', 1.0
+            family, depth_exp = 'new', 0
         no_decay = param.ndim <= 1 or 'norm' in name.lower() or name.endswith('bias')
-        buckets.setdefault((family, round(scale, 6), no_decay), []).append(param)
+        buckets.setdefault((family, depth_exp, no_decay), []).append(param)
     groups = []
-    for (family, scale, no_decay), params in buckets.items():
+    for (family, depth_exp, no_decay), params in sorted(buckets.items()):
+        scale = llrd ** depth_exp
         base = float(opt.get(lr_keys[family], opt.get('lr_new', 1.5e-4))) * scale
         groups.append(dict(
             params=params, lr=base, base_lr=base,
             weight_decay=0.0 if no_decay else float(opt.get('weight_decay', 0.04)),
-            group_name=f'{family}_{scale:.3f}' + ('_nd' if no_decay else '_d'),
+            group_name=f'{family}_d{depth_exp}' + ('_nd' if no_decay else '_d'),
             family=family,
         ))
     return torch.optim.AdamW(
@@ -210,15 +217,26 @@ def _schedule_finetune(optimizer, step, opt, unfreeze_step=0):
     _schedule(optimizer, step, opt)
     if unfreeze_step <= 0:
         return
+    import math
+    total = max(1, int(opt['total_steps']))
     backbone_warm = int(opt.get('backbone_warmup_steps', opt.get('warmup_steps', 0)))
+    final_scale = float(opt.get('final_lr_scale', 0.01))
     for group in optimizer.param_groups:
         is_head_g = group.get('family') == 'head' or str(group.get('group_name', '')).startswith('head')
         if is_head_g:
             continue
         if step < unfreeze_step:
             group['lr'] = 0.0
-        elif backbone_warm > 0 and step < unfreeze_step + backbone_warm:
-            group['lr'] *= (step - unfreeze_step + 1) / backbone_warm
+            continue
+        # Independent warmup + cosine decay starting at unfreeze_step (no double warmup).
+        local_step = step - unfreeze_step
+        local_total = max(1, total - unfreeze_step)
+        if backbone_warm > 0 and local_step < backbone_warm:
+            scale = (local_step + 1) / backbone_warm
+        else:
+            progress = min(1.0, (local_step - backbone_warm) / max(1, local_total - backbone_warm))
+            scale = final_scale + 0.5 * (1.0 - final_scale) * (1.0 + math.cos(math.pi * progress))
+        group['lr'] = group['base_lr'] * scale
 
 
 def _denorm_logits(values, task, target_norm):
@@ -337,9 +355,10 @@ def _write_best_reports(logs_dir, epoch, task, classes, train_paths, train_truth
 
 def _initialize_va(model_cfg, data_cfg, cfg, resume=None, rank=0):
     path = cfg.get('pretrained_checkpoint')
+    weight_source = str(cfg.get('pretrained_weight_source', 'model'))
     va = build_va_lejepa(model_cfg, data_cfg, initialize=not resume and not path and rank == 0)
     if not resume and path:
-        load_checkpoint(path, va, allow_new_branches=True)
+        load_checkpoint(path, va, allow_new_branches=True, weight_source=weight_source)
     elif not resume and rank == 0:
         LOGGER.info('VA finetune initialized from separate backbone checkpoints; fusion and task layers are newly initialized')
     return va
@@ -444,17 +463,20 @@ def main(args):
             raise ValueError('full resume requires unchanged world size')
         if checkpoint.get('rng_states'):
             _restore_rng(checkpoint['rng_states'][rank])
+    def _apply_freeze(freeze_backbone):
+        for name, param in raw.named_parameters():
+            is_head = (not name.startswith('va.'))
+            param.requires_grad = base_req_grad[name] and (is_head if freeze_backbone else True)
+        model.train()
+
     for epoch in range(start_epoch, epochs):
         if patience > 0 and stale >= patience:
             LOGGER.info("Early stopping: %d consecutive validation evaluations without improvement (patience=%d)", stale, patience)
             break
-        in_head_warmup = epoch < head_warmup_epochs
-        for name, param in raw.named_parameters():
-            is_head = (not name.startswith('va.'))
-            param.requires_grad = base_req_grad[name] and (is_head if in_head_warmup else True)
+        backbone_frozen = step < unfreeze_step
+        _apply_freeze(backbone_frozen)
         sampler.set_epoch(epoch)
         train_dataset.epoch = epoch
-        model.train()
         running, count = 0., 0
         train_paths, train_truth, train_logits = [], [], []
         progress = tqdm(train_loader, disable=rank != 0,
@@ -464,6 +486,9 @@ def main(args):
             batch, _ = synchronize_training_batch(batch, device)
             if batch is None:
                 continue
+            if backbone_frozen and step >= unfreeze_step:
+                backbone_frozen = False
+                _apply_freeze(False)
             batch = to_device(batch, device)
             optimizer.zero_grad(set_to_none=True)
             _schedule_finetune(optimizer, step, opt, unfreeze_step=unfreeze_step)
@@ -477,9 +502,11 @@ def main(args):
             norms = {key: float(_grad_norm(module.parameters())) for key, module in
                 [('video_grad_norm', raw.va.video_encoder), ('audio_grad_norm', raw.va.audio_encoder), ('fusion_grad_norm', raw.va.fusion_adapters)]}
             torch.nn.utils.clip_grad_norm_(opt_params, float(opt.get('clip_grad_norm', 1)))
+            old_scale = scaler.get_scale()
             scaler.step(optimizer)
             scaler.update()
-            step += 1
+            if scaler.get_scale() >= old_scale:
+                step += 1
             running += float(loss.detach()) * batch['label'].shape[0]
             count += batch['label'].shape[0]
             train_paths.extend(batch['video_path'])
@@ -514,7 +541,7 @@ def main(args):
         row = dict(epoch=epoch + 1, step=step, train_loss=running / max(count, 1), val_loss=val_loss,
                    train_samples=len(train_truth), val_samples=len(records),
                    lr=float(max(g['lr'] for g in optimizer.param_groups)),
-                   weight_decay=float(optimizer.param_groups[0].get('weight_decay', 0)), **norms,
+                   weight_decay=float(max(g.get('weight_decay', 0.0) for g in optimizer.param_groups)), **norms,
                    **{f'train_{key}': value for key, value in train_metrics.items() if not key.startswith('class_')},
                    **{f'val_{key}': value for key, value in metrics.items() if not key.startswith('class_')})
         if matrix is not None:

@@ -54,7 +54,7 @@ class FusedQKVSelfAttention(nn.Module):
         attn = F.softmax(attn, dim=-1)
         attn = self.attn_drop(attn)
 
-        out = torch.matmul(attn, v)
+        out = torch.matmul(attn.to(v.dtype), v)
         out = out.transpose(1, 2).contiguous().view(B, N, D)
         out = self.proj(out)
         out = self.proj_drop(out)
@@ -90,7 +90,8 @@ class Emotion2VecTransformerBlock(nn.Module):
     def forward(self, x, key_padding_mask=None, alibi_bias=None):
         if self.layer_norm_first:
             x = x + self.attn(self.norm1(x), key_padding_mask, alibi_bias)
-            residual = x = self.mlp(self.norm2(x))
+            residual = x
+            x = self.mlp(self.norm2(x))
             target = x
             x = residual + self.post_mlp_dropout(x)
             if not self.ffn_targets:

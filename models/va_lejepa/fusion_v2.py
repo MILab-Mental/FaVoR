@@ -21,8 +21,7 @@ def _safe_mha(q_proj, k_proj, v_proj, o_proj, q_in, kv_in, nhead, key_mask=None,
     if key_mask is not None:
         has_valid = (~key_mask).any(dim=-1)  # [B]
         safe_mask = key_mask.clone()
-        if not bool(has_valid.all()):
-            safe_mask[~has_valid, 0] = False
+        safe_mask[:, 0] &= has_valid
         mask_bias = torch.zeros(batch, 1, 1, lk, device=q.device, dtype=q.dtype)
         mask_bias = mask_bias.masked_fill(safe_mask[:, None, None, :], -1e4)
 
@@ -154,6 +153,9 @@ class BiCrossBottleneckFusion(nn.Module):
         self.v_reduce = nn.Linear(self.dim, 1)
         self.a_reduce = nn.Linear(self.dim, 1)
         self.pool_gate = nn.Linear(self.dim, 1)
+        # Zero-init so untrained pretrain/linear-probe pooled output equals exact uniform latent mean.
+        nn.init.zeros_(self.pool_gate.weight)
+        nn.init.zeros_(self.pool_gate.bias)
 
         # Lightweight linear physical heads (0 external dependency at inference).
         self.face_geom_head = nn.Linear(self.dim, 16)

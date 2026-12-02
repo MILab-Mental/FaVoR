@@ -78,7 +78,7 @@ def _collect_split1_paths(csv_dir, clinical_only_cols=None):
     roots = dataset_roots()
     for csv_path in sorted(root.glob('*.csv')):
         ds_root = roots.get(str(csv_path.expanduser().resolve()))
-        with csv_path.open(encoding='utf-8', newline='') as f:
+        with csv_path.open(encoding='utf-8-sig', newline='') as f:
             reader = csv.DictReader(f)
             split_cols = [c for c in (reader.fieldnames or []) if c == 'split' or c.endswith('_split')]
             if clinical_only_cols and '私有临床' in csv_path.name:
@@ -200,7 +200,7 @@ class WeightedGroupDistributedSampler(Sampler):
             self.buckets = {k: np.asarray(v, dtype=np.int64) for k, v in buckets.items() if v}
             self.clinical_subjects = [np.asarray(v, dtype=np.int64) for v in clinical_subjects.values() if v]
             if self.rank == 0:
-                tmp = cache_file.with_suffix('.tmp')
+                tmp = cache_file.with_name(f'{cache_file.name}.tmp.{os.getpid()}')
                 with tmp.open('wb') as f:
                     pickle.dump({'buckets': self.buckets, 'clinical_subjects': self.clinical_subjects, 'excluded_cnt': excluded_cnt}, f)
                 os.replace(tmp, cache_file)

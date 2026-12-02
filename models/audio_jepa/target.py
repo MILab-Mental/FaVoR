@@ -15,42 +15,37 @@ def topk_average(layer_outputs, topk_layers=8):
     return stacked.mean(dim=0)                # [B, N, D]
 
 
-def topk_instance_average(layer_outputs, topk_layers=8):
+def topk_instance_average(layer_outputs, topk_layers=8, padding_mask=None):
     """
     WavJEPA / emotion2vec style target construction.
 
     layer_outputs: List[Tensor]
         Each tensor has shape [B, N, D].
+    padding_mask: Optional bool Tensor [B, N], True means padded.
 
     For each of top-k layers:
-      1. instance normalize over time dimension
+      1. instance normalize over valid time positions
       2. then average across layers
     """
     k = min(topk_layers, len(layer_outputs))
     top_layers = layer_outputs[-k:]
 
     normed = []
+    valid = (~padding_mask).unsqueeze(-1) if padding_mask is not None else None
     for x in top_layers:
-        # x: [B, N, D]
-        x = x.transpose(1, 2)          # [B, D, N]
-        x = F.instance_norm(x)
-        x = x.transpose(1, 2)          # [B, N, D]
-        normed.append(x)
+        if valid is None:
+            if x.shape[1] <= 1:
+                y = torch.zeros_like(x)
+            else:
+                y = F.instance_norm(x.transpose(1, 2)).transpose(1, 2)
+        else:
+            xf = x.float()
+            vf = valid.to(xf.dtype)
+            cnt = vf.sum(dim=1, keepdim=True).clamp_min(1.0)
+            mean = (xf * vf).sum(dim=1, keepdim=True) / cnt
+            var = ((xf - mean).square() * vf).sum(dim=1, keepdim=True) / cnt
+            y = ((xf - mean) / (var + 1e-5).sqrt()).masked_fill(~valid, 0.0).to(x.dtype)
+        normed.append(y)
 
     stacked = torch.stack(normed, dim=0)  # [k, B, N, D]
     return stacked.mean(dim=0)            # [B, N, D]
-
-
-@torch.no_grad()
-def ema_update(target_encoder, context_encoder, tau):
-    """
-    EMA update target encoder from context encoder.
-    """
-    for p_t, p_s in zip(target_encoder.parameters(), context_encoder.parameters()):
-        p_t.data.mul_(tau).add_(p_s.data, alpha=1.0 - tau)
-
-
-def tau_schedule(step, tau_start=0.999, tau_end=0.99999, anneal_steps=100000):
-    if step >= anneal_steps:
-        return tau_end
-    return tau_start + (tau_end - tau_start) * step / anneal_steps

@@ -58,6 +58,8 @@ class VAFinetuner(nn.Module):
         self.head_type = str(cfg.get('head_type', 'linear'))
         if self.head_type not in {'linear', 'attentive_gated'}:
             raise ValueError('finetune.head_type must be linear or attentive_gated')
+        if self.head_type == 'attentive_gated' and va.bridge != 'bicross_bottleneck':
+            raise ValueError("finetune.head_type='attentive_gated' requires fusion.bridge='bicross_bottleneck'")
         self.modality_dropout_p = float(cfg.get('modality_dropout_p', 0.0))
         self.instance_enabled = 'instance_aggregator' in cfg
         if self.head_type == 'attentive_gated':

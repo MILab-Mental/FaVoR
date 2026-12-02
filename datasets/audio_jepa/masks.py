@@ -77,20 +77,23 @@ class TimeInverseBlockMasker50Hz:
             if visible.float().mean().item() >= self.min_context_ratio:
                 return visible, target_positions
 
-        # 兜底：与原实现一致，取前 min_context_ratio 比例作为 context，K 个连续 block 作为 target
+        # 兜底：保留前缀 context，目标块仅放在剩余区域，保证短音频永不清空可见上下文
         visible = torch.zeros(N, dtype=torch.bool)
-        visible[:max(1, int(self.min_context_ratio * N))] = True
+        ctx_len = max(1, min(N - 1, int(round(self.min_context_ratio * N)))) if N > 1 else N
+        visible[:ctx_len] = True
 
         target_positions = torch.zeros(self.K, N, dtype=torch.bool)
-        for k in range(self.K):
-            start = k * self.target_length
-            end = min(N, start + self.target_length)
-            target_positions[k, start:end] = True
-            visible[start:end] = False
+        rem = max(0, N - ctx_len)
+        if rem > 0:
+            blk = max(1, min(self.target_length, rem))
+            for k in range(self.K):
+                start = ctx_len + (k * blk) % max(1, rem)
+                end = min(N, start + blk)
+                target_positions[k, start:end] = True
 
         return visible, target_positions
 
-    def __call__(self, batch_size, device, lengths=None, step=None, total_steps=None):
+    def __call__(self, batch_size, device, lengths=None, max_len=None, step=None, total_steps=None):
         prob = self.context_mask_prob
         if self.curriculum and step is not None and total_steps:
             progress = min(1.0, step / max(1, total_steps * self.curriculum_ramp))
@@ -98,12 +101,12 @@ class TimeInverseBlockMasker50Hz:
 
         visibles, targets = [], []
         for i in range(batch_size):
-            N_i = int(lengths[i]) if lengths is not None else self.N
+            N_i = max(1, int(lengths[i])) if lengths is not None else self.N
             v, t = self._sample_one(N_i, prob)
             visibles.append(v)
             targets.append(t)
 
-        Nmax = max(v.size(0) for v in visibles)
+        Nmax = max(int(max_len or 0), max(v.size(0) for v in visibles))
         vis = torch.zeros(batch_size, Nmax, dtype=torch.bool)
         tgt = torch.zeros(batch_size, self.K, Nmax, dtype=torch.bool)
         for i, (v, t) in enumerate(zip(visibles, targets)):

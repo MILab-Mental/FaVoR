@@ -47,5 +47,5 @@ class FixedPositionalEmbedding(nn.Module):
             extra = get_1d_sincos_pos_embed(self.embed_dim, N)
             extra = torch.from_numpy(extra).float().unsqueeze(0).to(x.device)
             pos = extra
-        return x + pos
+        return x + pos.to(dtype=x.dtype)
     

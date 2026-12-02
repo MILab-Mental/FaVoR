@@ -98,12 +98,16 @@ class AudioBackbone(nn.Module):
     def token_lengths(self, waveform_lengths):
         if waveform_lengths is None:
             return None
-        values = waveform_lengths.detach().cpu().tolist() if torch.is_tensor(waveform_lengths) else waveform_lengths
-        return torch.as_tensor(
-            [self.feature_extractor.output_length(int(length)) for length in values],
-            dtype=torch.long,
-            device=waveform_lengths.device if torch.is_tensor(waveform_lengths) else None,
+        lengths = (
+            waveform_lengths.to(dtype=torch.long)
+            if torch.is_tensor(waveform_lengths)
+            else torch.as_tensor(waveform_lengths, dtype=torch.long)
         )
+        for block in self.feature_extractor.conv_blocks:
+            k = block.conv.kernel_size[0]
+            s = block.conv.stride[0]
+            lengths = torch.div(lengths - k, s, rounding_mode="floor") + 1
+        return lengths
 
     def _project_waveform(self, waveforms):
         features = self.feature_extractor(waveforms)
@@ -111,7 +115,7 @@ class AudioBackbone(nn.Module):
         features = self.post_extraction_mapper(features)
         return features
 
-    def prepare_transformer_input(self, waveforms, valid_wave_lens=None):
+    def prepare_transformer_input(self, waveforms, valid_wave_lens=None, token_mask=None):
         """Build the input expected by the shared/global Transformer blocks."""
         tokens = self._project_waveform(waveforms)
         token_lens = self.token_lengths(valid_wave_lens)
@@ -119,6 +123,13 @@ class AudioBackbone(nn.Module):
         if token_lens is not None:
             positions = torch.arange(tokens.shape[1], device=tokens.device)[None]
             padding_mask = positions >= token_lens[:, None]
+        if token_mask is not None:
+            tm = token_mask[:, :tokens.shape[1]].to(device=tokens.device, dtype=torch.bool)
+            padding_mask = tm if padding_mask is None else (padding_mask | tm)
+        if padding_mask is not None:
+            # Always zero both padded and masked positions before 95-wide conv_pos
+            # so student and teacher see identical boundary features on valid tokens.
+            tokens = tokens.masked_fill(padding_mask.unsqueeze(-1), 0.0)
         tokens = tokens + self.relative_positional_encoder(tokens)
         bias = alibi_bias(
             tokens.shape[0], tokens.shape[1], self.num_heads,

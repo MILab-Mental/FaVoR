@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 import torch
 import torch.nn as nn
 from collections import Counter, defaultdict
@@ -763,9 +764,10 @@ def init_from_emotion2vec(model, path, cfg):
     model.sync_target_encoder()
 
 
-def save_audio_pretrain_checkpoint(path, *, model, optimizer, step, epoch, args, history=None):
+def save_audio_pretrain_checkpoint(path, *, model, optimizer, step, epoch, args, history=None, scaler=None):
+    from utils.train_common import atomic_torch_save
     raw = model.module if hasattr(model, "module") else model
-    torch.save({
+    atomic_torch_save({
         "schema_version": 2,
         "modality": "audio",
         "stage": "pretrain",
@@ -775,12 +777,13 @@ def save_audio_pretrain_checkpoint(path, *, model, optimizer, step, epoch, args,
         "target_encoder": raw.target_encoder.state_dict(),
         "predictor": raw.predictor.state_dict(),
         "optimizer": optimizer.state_dict(),
+        "scaler": scaler.state_dict() if scaler is not None and scaler.is_enabled() else None,
         "history": list(history or []),
         "args": args,
     }, path)
 
 
-def restore_audio_pretrain_checkpoint(path, model, optimizer=None, strict=True):
+def restore_audio_pretrain_checkpoint(path, model, optimizer=None, strict=True, scaler=None):
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
     if not all(key in checkpoint for key in ("encoder", "target_encoder", "predictor")):
         raise ValueError(f"Not a FAVOR audio pre-training checkpoint: {path}")
@@ -789,6 +792,8 @@ def restore_audio_pretrain_checkpoint(path, model, optimizer=None, strict=True):
     model.predictor.load_state_dict(checkpoint["predictor"], strict=strict)
     if optimizer is not None and checkpoint.get("optimizer") is not None:
         optimizer.load_state_dict(checkpoint["optimizer"])
+    if scaler is not None and scaler.is_enabled() and checkpoint.get("scaler") is not None:
+        scaler.load_state_dict(checkpoint["scaler"])
     return checkpoint
 
 

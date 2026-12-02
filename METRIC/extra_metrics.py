@@ -41,18 +41,27 @@ def label_cka(x, y, task):
 
 
 def parc(x, y):
-    _, labels = np.unique(y, return_inverse=True)
-    y_onehot = np.eye(labels.max() + 1)[labels]
+    classes, labels = np.unique(y, return_inverse=True)
+    if len(classes) < 2:
+        return np.nan
     x = StandardScaler().fit_transform(x)
     with np.errstate(invalid='ignore', divide='ignore'):
-        a, b = 1 - np.corrcoef(x), 1 - np.corrcoef(y_onehot)
+        a = 1.0 - np.corrcoef(x)
     ix = np.triu_indices(len(x), 1)
-    if not np.isfinite(a[ix]).all() or not np.isfinite(b[ix]).all():
+    # Exact 2-valued binary label dissimilarity avoids float64 tie-breaking noise
+    # in np.corrcoef(one_hot) that breaks label-permutation invariance for C=3,5,6,7.
+    b_tri = (labels[ix[0]] != labels[ix[1]]).astype(np.float64)
+    if not np.isfinite(a[ix]).all() or b_tri.min() == b_tri.max():
         return np.nan
-    return float(spearmanr(a[ix], b[ix]).statistic * 100)
+    return float(spearmanr(a[ix], b_tri).statistic * 100.0)
 
 
 def transrate(x, y, eps=1e-4):
+    x = np.asarray(x, dtype=np.float64)
+    if len(np.unique(y)) < 2:
+        return np.nan
+    # Global centering ensures translation invariance per Huang et al. (CVPR 2022).
+    x = x - x.mean(axis=0, keepdims=True)
     def rate(z):
         gram = (z @ z.T if len(z) <= z.shape[1] else z.T @ z) / (len(z) * eps)
         sign, value = np.linalg.slogdet(np.eye(len(gram)) + gram)

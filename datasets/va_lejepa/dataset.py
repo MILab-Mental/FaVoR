@@ -52,7 +52,8 @@ class VALeJEPADataset(Dataset):
     def __init__(self, cfg, training=True, decoder_factory=AVDecoder):
         self.cfg = dict(cfg)
         self.training = training
-        self.epoch = 0
+        # Shared-memory scalar so persistent DataLoader workers observe epoch updates.
+        self._epoch = torch.zeros((), dtype=torch.int64).share_memory_()
         self.on_decode_error = cfg.get('on_decode_error', 'error')
         if self.on_decode_error not in {'error', 'skip'}:
             raise ValueError('on_decode_error must be error or skip')
@@ -85,6 +86,14 @@ class VALeJEPADataset(Dataset):
             raise ValueError('video frame counts must match paired interval duration times target FPS')
         self.transforms = AVTransforms(cfg, training)
         self.decoder_factory = decoder_factory
+
+    @property
+    def epoch(self):
+        return int(self._epoch.item())
+
+    @epoch.setter
+    def epoch(self, value):
+        self._epoch.fill_(int(value))
 
     def __len__(self):
         return len(self.rows)

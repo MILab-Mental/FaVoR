@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Score one 20% dataset across five checkpoints with shared feature work."""
-import argparse,hashlib,json,os,sys,time,warnings
+import argparse,hashlib,json,os,re,sys,time,warnings
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault('OPENBLAS_NUM_THREADS','2');os.environ.setdefault('OMP_NUM_THREADS','2');os.environ.setdefault('MKL_NUM_THREADS','2');sys.dont_write_bytecode=True
@@ -23,8 +23,12 @@ STEPS=['step-10000','step-30000','step-50000','step-70000','step-80000']
 NAMES=list(metrics.METRICS)+list(extra.EXTRA)
 PROBES={'ridge_probe','linear_probe','knn_probe'}
 
+def _subject_from_path(path_str: str) -> str:
+ return re.sub(r'-s\d+$', '', Path(str(path_str)).stem)
+
+
 def labels(d,task):
- col=task.label_column; active=d[col+'_split'].isin(['0','1']) & d[col].notna() & d[col].ne('')
+ col=task.label_column; active=d[col+'_split'].str.strip().eq('0') & d[col].notna() & d[col].ne('')
  if task.task_type=='multi_label_classification':
   y=np.zeros((len(d),int(task.num_class)),dtype=np.int8)
   for i,raw in enumerate(d[col].to_numpy()):
@@ -43,21 +47,24 @@ def labels(d,task):
 
 
 def evidence(u,s,y,task,d):
- if task=='classification':targets=np.stack([y==c for c in np.unique(y)],axis=1).astype(float)
+ if task=='classification':
+  classes=np.unique(y)
+  if len(classes)<2:return np.nan
+  targets=np.stack([y==c for c in classes],axis=1).astype(float)
  elif task=='multi_label_classification':
   targets=y.astype(float);targets=targets[:,targets.min(0)!=targets.max(0)]
  else:targets=np.asarray(y,float).reshape(-1,1)
  if targets.shape[1]==0:return np.nan
- n=len(y);eig=s*s;res=[]
+ n=len(y);eig=s*s;r=len(eig);res=[]
  for t in targets.T:
   p=u.T@t;p2=p*p;residual=max(0.,float(t@t-p2.sum()));alpha=beta=1.
   for _ in range(100):
-   ratio=alpha/beta;gamma=float(np.sum(eig/(eig+ratio)));m2=float(np.sum(eig*p2/(eig+ratio)**2));r2=float(np.sum(p2*(ratio/(eig+ratio))**2)+residual)
-   na=max(gamma/(m2+1e-12),1e-12);nb=max((n-gamma)/(r2+1e-12),1e-12)
+   ratio=alpha/beta;gamma=float(np.sum(eig/(eig+ratio)));n_minus_gamma=float((n-r)+np.sum(ratio/(eig+ratio)));m2=float(np.sum(eig*p2/(eig+ratio)**2));r2=float(np.sum(p2*(ratio/(eig+ratio))**2)+residual)
+   na=max(gamma/(m2+1e-12),1e-12);nb=max(n_minus_gamma/(r2+1e-12),1e-12)
    if abs(na/nb-ratio)/max(ratio,1e-12)<1e-4:alpha,beta=na,nb;break
    alpha,beta=na,nb
-  ratio=alpha/beta;m2=float(np.sum(eig*p2/(eig+ratio)**2));r2=float(np.sum(p2*(ratio/(eig+ratio))**2)+residual);ld=np.log(alpha+beta*eig).sum()+(d-len(eig))*np.log(alpha)
-  res.append((d*np.log(alpha)+n*np.log(beta)-ld-beta*r2-alpha*m2-n*np.log(2*np.pi))/(2*n))
+  ratio=alpha/beta;m2=float(np.sum(eig*p2/(eig+ratio)**2));r2=float(np.sum(p2*(ratio/(eig+ratio))**2)+residual)
+  res.append((n*np.log(beta)-float(np.log1p(eig/ratio).sum())-beta*r2-alpha*m2-n*np.log(2*np.pi))/(2*n))
  return float(np.mean(res))
 
 
@@ -68,11 +75,12 @@ class Shared:
   prob=self.s/self.s.sum() if self.s.sum()>1e-14 else np.array([]);prob=prob[prob>0];energy=self.cs*self.cs
   self.rankme=float(np.exp(-np.sum(prob*np.log(prob)))) if len(prob) else np.nan
   self.variance=float(np.var(self.x,axis=0).mean());self.energy=float(energy[0]/energy.sum()) if energy.sum()>1e-28 else np.nan
-  self.shrink=float(ledoit_wolf_shrinkage(self.x));variance=float(np.square(center).sum()/(self.n*self.d));self.den=np.maximum((1-self.shrink)*energy/self.n+self.shrink*variance,1e-20)
+  self.shrink=float(ledoit_wolf_shrinkage(self.x));self.variance_mean=float(np.square(center).sum()/(self.n*self.d));self.den=np.maximum((1-self.shrink)*energy/self.n+self.shrink*self.variance_mean,1e-20)
   cu,_=svd_flip(cu,self.vh.copy(),u_based_decision=False);ncomp=min(32,self.n-1,self.d);self.reduced=cu[:,:ncomp]*self.cs[:ncomp]
   self.cka_norm=float(np.linalg.norm(center.T@center)) if self.n>self.d else float(np.linalg.norm(center@center.T));self.center=center
   self.pair_cache=None;self.prep_seconds=time.perf_counter()-start
  def hscore(self,y,task):
+  if self.variance_mean<=1e-20:return np.nan
   if task=='multi_label_classification':groups=[y[:,j] for j in range(y.shape[1])]
   else:groups=[np.argmax(metrics.strata(y,task,5),axis=1)]
   vals=[]
@@ -100,15 +108,10 @@ class Shared:
  def parc(self,y):
   i,j,r,mean,ss=self.pairs();classes,encoded=np.unique(y,return_inverse=True);n=len(r)
   if len(classes)<2 or ss<=0:return np.nan
-  if len(classes) in (2,4,8,16):
-   # These one-hot correlations have exactly two floating-point values.
-   different=(encoded[i]!=encoded[j]);k=int(different.sum())
-   if not k or k==n:return np.nan
-   return float(100*(r[different].sum()-mean*k)/np.sqrt(ss*k*(1-k/n)))
-  # Match the original implementation's floating-point rank ties for other
-  # class counts; collapsing almost-equal distances changes PARC's value.
-  onehot=np.eye(len(classes))[encoded];target=1-np.corrcoef(onehot);target=target[i,j];target=rankdata(target);target-=target.mean();den=np.sqrt(ss*np.square(target).sum())
-  return float(100*np.dot(r-mean,target)/den) if den>0 else np.nan
+  # Exact permutation-invariant 2-valued binary label dissimilarity for all C >= 2.
+  different=(encoded[i]!=encoded[j]);k=int(different.sum())
+  if not k or k==n:return np.nan
+  return float(100.0*(r[different].sum()-mean*k)/np.sqrt(ss*k*(1.0-k/n)))
 
 class Fold:
  def __init__(self,x,train_idx,val_idx):
@@ -163,13 +166,23 @@ def main():
  if not common.any():raise ValueError('no common decoded samples')
  total_start=time.perf_counter();rows=[];failures=[];usage={m:np.zeros(len(d),dtype=bool) for m in NAMES};shared_total=0.
  fold_ids=np.full(len(d),-1,dtype=np.int8);ids=np.flatnonzero(common)
- if name=='3_私有临床数据_LV':
-  groups=d['_subject'].to_numpy();assert all(groups[ids]);splitter=GroupKFold(n_splits=5);splits=splitter.split(ids,groups=groups[ids])
+ is_grouped=('临床' in name) or name.endswith(('_LV','_LA'))
+ groups=None
+ if is_grouped:
+  if '_subject' in d.columns and (d['_subject'].iloc[ids]!='').all():
+   groups=d['_subject'].to_numpy()
+  else:
+   for col in ('video_path','audio_path'):
+    if col in d.columns and (d[col].iloc[ids]!='').all():
+     groups=np.asarray([_subject_from_path(p) for p in d[col].tolist()],dtype=object)
+     break
+ if groups is not None and len(np.unique(groups[ids]))>=2:
+  splitter=GroupKFold(n_splits=min(5,len(np.unique(groups[ids]))));splits=splitter.split(ids,groups=groups[ids])
  else:
   splitter=KFold(n_splits=5,shuffle=True,random_state=int(info.seed));splits=splitter.split(ids)
  for f,(_,v) in enumerate(splits):fold_ids[ids[v]]=f
  assert np.all(fold_ids[ids]>=0)
- if name=='3_私有临床数据_LV':
+ if groups is not None and len(np.unique(groups[ids]))>=2:
   for g in np.unique(groups[ids]):assert len(np.unique(fold_ids[(groups==g)&common]))==1
  with warnings.catch_warnings():
   warnings.simplefilter('ignore')

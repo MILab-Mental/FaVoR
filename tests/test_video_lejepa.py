@@ -164,7 +164,7 @@ def test_vjepa_checkpoint_conversion_and_ratio():
         torch.save({"encoder": {f"module.backbone.{k}": v for k, v in source.state_dict().items()}}, path)
         result = load_vjepa_encoder(target, path, min_load_ratio=0.9)
     assert result["loaded_ratio"] > 0.99
-    expected = source.patch_embed.proj.weight.mean(2, keepdim=True)
+    expected = source.patch_embed.proj.weight.sum(2, keepdim=True)
     assert torch.equal(target.patch_embed.proj.weight, expected)
 
 

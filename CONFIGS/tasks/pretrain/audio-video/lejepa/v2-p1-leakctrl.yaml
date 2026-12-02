@@ -33,6 +33,11 @@ data:
   video_global_size: 112
   video_local_size: 48
   normalize_audio: true
+  audio_augmentation:
+    gain: {enabled: true, probability: 0.5, min_db: -6.0, max_db: 6.0}
+    speed: {enabled: false}
+    polarity: {enabled: true, probability: 0.5}
+    time_mask: {enabled: true, probability: 0.5, max_ratio: 0.10}
   group_by_lengths: false
   on_decode_error: skip
   sync:
@@ -59,6 +64,7 @@ pretrain_v2:
   anchor_every: 2
 loss:
   w_gl: 0.5
+  w_inv_tok: 0.05
   w_sig_glob: 1.0
   w_sig_tok: 0.5
   w_anc: 0.20
@@ -92,3 +98,6 @@ yamls:
 model:
   video:
     use_activation_checkpointing: false
+  fusion:
+    input_adapter:
+      coord_scale: 10.0

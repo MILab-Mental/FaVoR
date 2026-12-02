@@ -46,14 +46,14 @@ def load_checkpoint(
         msg = _load_compatible_state_dict(target_encoder, pretrained_dict, "target encoder")
         logger.info(f"loaded pretrained target encoder from epoch {epoch} with msg: {msg}")
 
-    if reset_epoch:
-        logger.info("reset_epoch=true: skipped optimizer and scaler state from checkpoint")
+    if reset_epoch or is_anneal:
+        logger.info("reset_epoch/is_anneal: skipped optimizer and scaler state from checkpoint")
     else:
         try:
             opt.load_state_dict(checkpoint["opt"])
         except ValueError:
             logger.warning("Optimizer groups do not match checkpoint; using a fresh optimizer state")
-        if scaler is not None:
+        if scaler is not None and checkpoint.get("scaler") is not None:
             scaler.load_state_dict(checkpoint["scaler"])
         logger.info(f"loaded optimizers from epoch {epoch}")
     logger.info(f"read-path: {r_path}")

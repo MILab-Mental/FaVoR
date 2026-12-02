@@ -32,30 +32,8 @@ def extract_audio_multilayers(encoder, waveforms, lengths, out_layers, checkpoin
     selected = tuple(int(i) for i in out_layers)
 
     def _run(waves, lens, mask_arg):
-        tokens = backbone._project_waveform(waves)
-        token_lens = backbone.token_lengths(lens)
-        padding_mask = None
-        if token_lens is not None:
-            positions = torch.arange(tokens.shape[1], device=tokens.device)[None]
-            padding_mask = positions >= token_lens[:, None]
-        if mask_arg is not None:
-            m = mask_arg[:, :tokens.shape[1]]
-            tokens = tokens.masked_fill(m.unsqueeze(-1), 0.0)
-            padding_mask = m if padding_mask is None else (padding_mask | m)
-        tokens = tokens + backbone.relative_positional_encoder(tokens)
-        from models.audio_jepa.emotion2vec import alibi_bias
-        bias = alibi_bias(tokens.shape[0], tokens.shape[1], backbone.num_heads, dtype=torch.float32, device=tokens.device)
-        scale = backbone.alibi_scale.clamp_min(0)
-        if scale.shape[0] == 1:
-            bias = bias * scale.squeeze(0).to(bias.dtype)
-            scale = None
-        if backbone.num_extra_tokens:
-            tokens = torch.cat((backbone.extra_tokens.expand(tokens.shape[0], -1, -1), tokens), dim=1)
-            if padding_mask is not None:
-                padding_mask = F.pad(padding_mask, (backbone.num_extra_tokens, 0))
-            bias = F.pad(bias, (backbone.num_extra_tokens, 0, backbone.num_extra_tokens, 0))
-        prenet_out = backbone.modality_context_encoder(
-            tokens, key_padding_mask=padding_mask, alibi_bias=bias, alibi_scale=scale, return_all_layers=False
+        prenet_out, padding_mask, bias, scale = backbone.prepare_transformer_input(
+            waves, valid_wave_lens=lens, token_mask=mask_arg,
         )
         _, ctx_layers, out_mask = backbone.encode_transformer(
             prenet_out, padding_mask, bias, scale,
@@ -100,13 +78,15 @@ class LayerWeightedMix(nn.Module):
 class DynamicSpatialQueryCompressor(nn.Module):
     """Temporal delta + identity-centering residual + 2D-Gaussian-biased K_v spatial queries."""
 
-    def __init__(self, in_dim=1024, out_dim=768, num_queries=4, nhead=8, use_dynamic_delta=True, use_spatial_prior=True):
+    def __init__(self, in_dim=1024, out_dim=768, num_queries=4, nhead=8,
+                 use_dynamic_delta=True, use_spatial_prior=True, coord_scale=1.0):
         super().__init__()
         self.num_queries = int(num_queries)
         self.nhead = int(nhead)
         self.out_dim = int(out_dim)
         self.use_dynamic_delta = bool(use_dynamic_delta)
         self.use_spatial_prior = bool(use_spatial_prior)
+        self.coord_scale = float(coord_scale)
 
         if self.use_dynamic_delta:
             self.delta_norm = nn.LayerNorm(in_dim)
@@ -142,14 +122,17 @@ class DynamicSpatialQueryCompressor(nn.Module):
         self.prior_log_sigma = nn.Parameter(init_log_sigma)
 
     @staticmethod
-    def _grid_coords_and_pe(spatial, dim, device, dtype):
+    def _grid_coords_and_pe(spatial, dim, device, dtype, coord_scale=1.0):
         side = int(round(math.sqrt(spatial)))
         ys = torch.linspace(-1.0, 1.0, side, device=device, dtype=torch.float32)
         xs = torch.linspace(-1.0, 1.0, side, device=device, dtype=torch.float32)
         gy, gx = torch.meshgrid(ys, xs, indexing='ij')
         coords = torch.stack((gy.reshape(-1), gx.reshape(-1)), dim=-1)  # [S, 2]
         half = dim // 2
-        pe = torch.cat((sincos(coords[:, 0], half, dtype), sincos(coords[:, 1], dim - half, dtype)), dim=-1)
+        pe = torch.cat((
+            sincos(coords[:, 0] * coord_scale, half, dtype),
+            sincos(coords[:, 1] * coord_scale, dim - half, dtype),
+        ), dim=-1)
         return coords, pe
 
     def forward(self, v_tokens, padding_mask):
@@ -168,7 +151,7 @@ class DynamicSpatialQueryCompressor(nn.Module):
             centered = (x - v_mean) * valid[:, :, None, None]
             x = x + self.gamma_delta * self.delta_proj(self.delta_norm(delta)) + self.gamma_center * self.center_proj(self.center_norm(centered))
 
-        coords, pe = self._grid_coords_and_pe(spatial, self.out_dim, x.device, x.dtype)
+        coords, pe = self._grid_coords_and_pe(spatial, self.out_dim, x.device, x.dtype, coord_scale=self.coord_scale)
         kv = self.in_proj(x).reshape(batch * temporal, spatial, self.out_dim) + pe.unsqueeze(0)
         q_in = self.queries.expand(batch * temporal, -1, -1)
 
@@ -200,11 +183,12 @@ class DynamicSpatialQueryCompressor(nn.Module):
 class VADAwareAudioQueryCompressor(nn.Module):
     """Vectorized segment-softmax K_a-query compression inside physical video time bins."""
 
-    def __init__(self, in_dim=1024, out_dim=768, num_queries=2, use_vad_bias=True):
+    def __init__(self, in_dim=1024, out_dim=768, num_queries=2, use_vad_bias=True, coord_scale=1.0):
         super().__init__()
         self.num_queries = int(num_queries)
         self.out_dim = int(out_dim)
         self.use_vad_bias = bool(use_vad_bias)
+        self.coord_scale = float(coord_scale)
         self.in_proj = nn.Sequential(nn.Linear(in_dim, out_dim), nn.LayerNorm(out_dim))
         self.scorer = nn.Linear(out_dim, self.num_queries)
         self.vad_scale = nn.Parameter(torch.tensor(2.0))
@@ -222,7 +206,7 @@ class VADAwareAudioQueryCompressor(nn.Module):
         starts = torch.gather(bin_edges[:, :-1], 1, safe)
         widths = (torch.gather(bin_edges[:, 1:], 1, safe) - starts).clamp_min(1e-5)
         rel = ((audio_times - starts) / widths).clamp(0.0, 1.0)
-        x = self.in_proj(audio_tokens) + sincos(rel, self.out_dim, audio_tokens.dtype)
+        x = self.in_proj(audio_tokens) + sincos(rel * self.coord_scale, self.out_dim, audio_tokens.dtype)
         scores = self.scorer(x).float()  # [B, T_a, K_a]
         if self.use_vad_bias and audio_vad is not None:
             scores[..., 0] = scores[..., 0] + self.vad_scale.float() * audio_vad.squeeze(-1).float()
@@ -235,7 +219,7 @@ class VADAwareAudioQueryCompressor(nn.Module):
         valid_flat = valid.reshape(-1)
 
         seg_max = torch.full((num_segs, self.num_queries), -1e4, device=x.device, dtype=torch.float32)
-        seg_max.scatter_reduce_(0, seg_id[:, None].expand_as(scores_flat), scores_flat, reduce='amax', include_self=True)
+        seg_max.scatter_reduce_(0, seg_id[:, None].expand_as(scores_flat), scores_flat.detach(), reduce='amax', include_self=True)
         exp_s = torch.exp((scores_flat - seg_max[seg_id]).clamp(-30.0, 0.0)) * valid_flat[:, None].float()
         seg_sum = torch.zeros(num_segs, self.num_queries, device=x.device, dtype=torch.float32)
         seg_sum.scatter_add_(0, seg_id[:, None].expand_as(exp_s), exp_s)

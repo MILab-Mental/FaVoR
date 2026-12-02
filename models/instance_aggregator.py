@@ -33,9 +33,8 @@ class InstanceAggregator(nn.Module):
             if pad.shape != features.shape[:2]:
                 raise ValueError(f'padding_mask must be {tuple(features.shape[:2])}, got {tuple(pad.shape)}')
             all_pad = pad.all(dim=1)
-            if bool(all_pad.any()):
-                pad = pad.clone()
-                pad[all_pad, 0] = False
+            pad = pad.clone()
+            pad[:, 0] &= ~all_pad
         if self.pooling == 'mean':
             if pad is None:
                 return features.mean(1)
@@ -45,14 +44,17 @@ class InstanceAggregator(nn.Module):
             h = self.encoder(features, src_key_padding_mask=pad) if pad is not None else self.encoder(features)
             logits = self.attention(h).float()
             if pad is not None:
-                logits = logits.masked_fill(pad[..., None], -1e9)
+                logits = logits.masked_fill(pad[..., None], float('-inf'))
             weights = logits.softmax(dim=1).to(h.dtype)
             att_p = (weights * h).sum(1)
             if pad is None:
                 max_p = h.max(dim=1).values
-                std_p = h.float().std(dim=1, unbiased=False).to(h.dtype) if h.shape[1] > 1 else torch.zeros_like(att_p)
+                if h.shape[1] > 1:
+                    std_p = (h.float().var(dim=1, unbiased=False) + 1e-12).sqrt().to(h.dtype)
+                else:
+                    std_p = torch.zeros_like(att_p)
             else:
-                max_p = h.masked_fill(pad[..., None], -1e9).max(dim=1).values
+                max_p = h.float().masked_fill(pad[..., None], float('-inf')).max(dim=1).values.to(h.dtype)
                 valid_f = (~pad).float().unsqueeze(-1)
                 n_valid = valid_f.sum(1)
                 mean_h = (h.float() * valid_f).sum(1, keepdim=True) / n_valid.unsqueeze(1).clamp_min(1.0)
@@ -61,7 +63,7 @@ class InstanceAggregator(nn.Module):
             return self.stats_proj(torch.cat((att_p, max_p, std_p), dim=-1))
         logits = self.attention(features).float()
         if pad is not None:
-            logits = logits.masked_fill(pad[..., None], -1e9)
+            logits = logits.masked_fill(pad[..., None], float('-inf'))
         weights = logits.softmax(dim=1).to(features.dtype)
         return (weights * features).sum(1)
 

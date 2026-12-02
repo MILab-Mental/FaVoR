@@ -616,30 +616,56 @@ def _build_fold_ids(df: pd.DataFrame, valid: np.ndarray, dataset_name: str, seed
     return fold_ids
 
 
+def _init_metric_worker() -> None:
+    """Limit per-worker BLAS threads before heavy numerical ops run."""
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+
+
 def _parc_capped(reduced: np.ndarray, yt: np.ndarray, seed: int, max_n: int = 2000) -> float:
-    """Exact PARC on PCA-32, capped to deterministic stratified <=max_n rows to avoid O(N^2) blowup."""
+    """Exact PARC on PCA-32, capped via unbiased stratified sampling to <=max_n rows."""
     n = len(yt)
     if n <= max_n:
         return float(metric_extra.parc(reduced, yt))
     rng = np.random.default_rng(seed)
     classes, inv = np.unique(yt, return_inverse=True)
-    if len(classes) < 2:
+    n_cls = len(classes)
+    if n_cls < 2:
         return np.nan
-    picks = []
-    for c in range(len(classes)):
-        c_idx = np.flatnonzero(inv == c)
-        quota = max(2, int(round(max_n * len(c_idx) / n)))
-        quota = min(quota, len(c_idx))
-        picks.append(rng.choice(c_idx, size=quota, replace=False))
-    sel = np.sort(np.concatenate(picks))[:max_n]
+    c_indices = [np.flatnonzero(inv == c) for c in range(n_cls)]
+    counts = np.asarray([len(idx) for idx in c_indices], dtype=np.int64)
+    # Exact largest-remainder stratified quotas summing to min(max_n, n).
+    target = min(max_n, n)
+    raw = counts * (target / float(n))
+    quotas = np.minimum(counts, np.maximum(np.floor(raw).astype(np.int64), np.minimum(counts, 2)))
+    while quotas.sum() > target:
+        over = np.flatnonzero(quotas > np.minimum(counts, 2))
+        if len(over) == 0:
+            over = np.flatnonzero(quotas > 1)
+        if len(over) == 0:
+            break
+        drop_c = over[np.argmax(quotas[over] - raw[over])]
+        quotas[drop_c] -= 1
+    rem = int(target - quotas.sum())
+    if rem > 0:
+        headroom = counts - quotas
+        frac = np.where(headroom > 0, raw - quotas, -np.inf)
+        for c in np.argsort(-frac):
+            if rem <= 0:
+                break
+            add = min(rem, int(headroom[c]))
+            if add > 0:
+                quotas[c] += add
+                rem -= add
+    picks = [rng.choice(c_indices[c], size=int(quotas[c]), replace=False) for c in range(n_cls) if quotas[c] > 0]
+    sel = np.sort(np.concatenate(picks))
     return float(metric_extra.parc(reduced[sel], yt[sel]))
 
 
 def _score_nonprobe_job(payload: tuple) -> list[dict]:
     """Worker: compute 10 non-probe METRIC/ scores (sharing SVD per mask; PARC capped at N<=2000)."""
-    os.environ["OMP_NUM_THREADS"] = "1"
-    os.environ["OPENBLAS_NUM_THREADS"] = "1"
-    os.environ["MKL_NUM_THREADS"] = "1"
+    _init_metric_worker()
     dataset_name, stream_name, csv_path, x, tasks, seed, tag = payload
 
     df = pd.read_csv(csv_path, dtype=str, low_memory=False).fillna("")
@@ -677,8 +703,15 @@ def _score_nonprobe_job(payload: tuple) -> list[dict]:
 
             ckey = hashlib.sha256(np.packbits(active).tobytes()).hexdigest()
             if ckey not in shared_cache:
-                shared_cache[ckey] = metric_score20.Shared(x, idx)
+                try:
+                    shared_cache[ckey] = metric_score20.Shared(x, idx)
+                except Exception:
+                    shared_cache[ckey] = None
             sh = shared_cache[ckey]
+            if sh is None:
+                row["score_seconds"] = time.perf_counter() - t0
+                rows.append(row)
+                continue
             yt = y[active]
             t_seed = seed + (int(hashlib.md5(tid.encode()).hexdigest()[:8], 16) % 100000)
 
@@ -709,11 +742,13 @@ def _score_nonprobe_job(payload: tuple) -> list[dict]:
     return rows
 
 
-def _score_fast_probes_cpu(payload: tuple) -> tuple[str, str, dict, float]:
-    """Worker: compute 5-fold ridge_probe + knn_probe on CPU (linear_probe runs on GPU)."""
-    os.environ["OMP_NUM_THREADS"] = "1"
-    os.environ["OPENBLAS_NUM_THREADS"] = "1"
-    os.environ["MKL_NUM_THREADS"] = "1"
+def _score_fast_probes_group_cpu(payload: tuple) -> list[tuple[str, str, dict, float]]:
+    """Worker: compute 5-fold ridge_probe + knn_probe for all tasks of one (dataset, stream).
+
+    Grouping avoids pickling the feature matrix once per task and shares per-fold
+    StandardScaler + kNN neighbor indices across tasks with the same active mask.
+    """
+    _init_metric_worker()
     from scipy.stats import mode as scipy_mode
     from sklearn.linear_model import Ridge, RidgeClassifier
     from sklearn.metrics import f1_score, mean_absolute_error
@@ -721,58 +756,71 @@ def _score_fast_probes_cpu(payload: tuple) -> tuple[str, str, dict, float]:
     from sklearn.neighbors import NearestNeighbors
     from sklearn.preprocessing import StandardScaler
 
-    dataset_name, stream_name, csv_path, x, task, seed, tag = payload
-    t0 = time.perf_counter()
+    dataset_name, stream_name, csv_path, x, tasks, seed, tag = payload
     df = pd.read_csv(csv_path, dtype=str, low_memory=False).fillna("")
     valid = np.isfinite(x).all(axis=1)
-    tid = task["task_id"].strip()
     if valid.sum() < 5:
-        return stream_name, tid, {}, 0.0
-    fold_ids = _build_fold_ids(df, valid, dataset_name, seed)
-    y, active = _extract_labels(df, task)
-    active = active & valid
-    ttype = task["task_type"].strip()
-    if active.sum() < 5 or (ttype == "classification" and len(np.unique(y[active])) < 2):
-        return stream_name, tid, {}, time.perf_counter() - t0
+        return [(stream_name, t["task_id"].strip(), {}, 0.0) for t in tasks]
 
-    names = ["ridge_probe"] + ([] if ttype == "multi_label_classification" else ["knn_probe"])
-    preds = {k: np.full_like(y, np.nan, dtype=float) for k in names}
+    fold_ids = _build_fold_ids(df, valid, dataset_name, seed)
+    fold_cache = {}
+    results = []
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        for f in range(5):
-            tr = active & (fold_ids != f)
-            va = active & (fold_ids == f)
-            if not va.any() or tr.sum() < 2 or (ttype == "classification" and len(np.unique(y[tr])) < 2):
+        for task in tasks:
+            t0 = time.perf_counter()
+            tid = task["task_id"].strip()
+            y, active = _extract_labels(df, task)
+            active = active & valid
+            ttype = task["task_type"].strip()
+            if active.sum() < 5 or (ttype == "classification" and len(np.unique(y[active])) < 2):
+                results.append((stream_name, tid, {}, time.perf_counter() - t0))
                 continue
-            scaler = StandardScaler().fit(x[tr])
-            x_tr = scaler.transform(x[tr])
-            x_va = scaler.transform(x[va])
-            y_tr = y[tr]
-            try:
-                mdl = Ridge(alpha=1.0) if ttype == "regression" else RidgeClassifier(alpha=1.0)
-                if ttype == "multi_label_classification":
-                    mdl = OneVsRestClassifier(mdl)
-                mdl.fit(x_tr, y_tr)
-                preds["ridge_probe"][va] = mdl.predict(x_va)
-            except Exception:
-                pass
-            if "knn_probe" in preds:
+
+            names = ["ridge_probe"] + ([] if ttype == "multi_label_classification" else ["knn_probe"])
+            preds = {k: np.full_like(y, np.nan, dtype=float) for k in names}
+            for f in range(5):
+                tr = active & (fold_ids != f)
+                va = active & (fold_ids == f)
+                if not va.any() or tr.sum() < 2 or (ttype == "classification" and len(np.unique(y[tr])) < 2):
+                    continue
+                fkey = (hashlib.sha256(np.packbits(tr).tobytes()).hexdigest(), hashlib.sha256(np.packbits(va).tobytes()).hexdigest())
+                entry = fold_cache.get(fkey)
+                if entry is None:
+                    scaler = StandardScaler().fit(x[tr])
+                    entry = {"x_tr": scaler.transform(x[tr]), "x_va": scaler.transform(x[va]), "nn_idx": None}
+                    fold_cache[fkey] = entry
+                x_tr, x_va = entry["x_tr"], entry["x_va"]
+                y_tr = y[tr]
                 try:
-                    nn = NearestNeighbors(n_neighbors=min(5, len(x_tr)), metric="cosine", algorithm="brute", n_jobs=1).fit(x_tr)
-                    near = y_tr[nn.kneighbors(x_va, return_distance=False)]
-                    preds["knn_probe"][va] = near.mean(axis=1) if ttype == "regression" else scipy_mode(near, axis=1, keepdims=False).mode
+                    mdl = Ridge(alpha=1.0) if ttype == "regression" else RidgeClassifier(alpha=1.0)
+                    if ttype == "multi_label_classification":
+                        mdl = OneVsRestClassifier(mdl)
+                    mdl.fit(x_tr, y_tr)
+                    preds["ridge_probe"][va] = mdl.predict(x_va)
                 except Exception:
                     pass
+                if "knn_probe" in preds:
+                    try:
+                        if entry["nn_idx"] is None:
+                            nn = NearestNeighbors(n_neighbors=min(5, len(x_tr)), metric="cosine", algorithm="brute", n_jobs=1).fit(x_tr)
+                            entry["nn_idx"] = nn.kneighbors(x_va, return_distance=False)
+                        near = y_tr[entry["nn_idx"]]
+                        preds["knn_probe"][va] = near.mean(axis=1) if ttype == "regression" else scipy_mode(near, axis=1, keepdims=False).mode
+                    except Exception:
+                        pass
 
-    out = {}
-    for name, pred in preds.items():
-        if not np.isfinite(pred[active]).all():
-            out[name] = np.nan
-        elif ttype == "regression":
-            out[name] = -float(mean_absolute_error(y[active], pred[active]))
-        else:
-            out[name] = float(f1_score(y[active], pred[active], average="macro", zero_division=0))
-    return stream_name, tid, out, time.perf_counter() - t0
+            out = {}
+            for name, pred in preds.items():
+                if not np.isfinite(pred[active]).all():
+                    out[name] = np.nan
+                elif ttype == "regression":
+                    out[name] = -float(mean_absolute_error(y[active], pred[active]))
+                else:
+                    out[name] = float(f1_score(y[active], pred[active], average="macro", zero_division=0))
+            results.append((stream_name, tid, out, time.perf_counter() - t0))
+    return results
 
 
 def _gpu_linear_probe_5fold(
@@ -783,7 +831,7 @@ def _gpu_linear_probe_5fold(
     ttype: str,
     device: torch.device,
 ) -> float:
-    """Exact L2-regularized (C=1.0) linear_probe on GPU via PyTorch L-BFGS / lstsq (~100x faster than CPU)."""
+    """Exact L2-regularized (C=1.0) linear_probe on GPU via PyTorch L-BFGS / near-OLS ridge."""
     from sklearn.metrics import f1_score, mean_absolute_error
 
     if active.sum() < 5 or (ttype == "classification" and len(np.unique(y[active])) < 2):
@@ -803,14 +851,16 @@ def _gpu_linear_probe_5fold(
         sd = np.where(sd > 1e-8, sd, 1.0)
         x_tr = torch.from_numpy((x_tr_np - mu) / sd).to(use_dev)
         x_va = torch.from_numpy((x_va_np - mu) / sd).to(use_dev)
+        n_tr = x_tr.shape[0]
 
         if ttype == "regression":
             y_tr = torch.from_numpy(np.asarray(y[tr], dtype=np.float32)).to(use_dev).unsqueeze(1)
             with torch.no_grad():
                 y_mean = y_tr.mean(dim=0, keepdim=True)
                 y_c = y_tr - y_mean
-                n_tr, d_feat = x_tr.shape
-                alpha = 1.0
+                d_feat = x_tr.shape[1]
+                # Near-OLS linear probe (alpha=1e-4) distinct from ridge_probe (alpha=1.0).
+                alpha = 1e-4
                 if n_tr >= d_feat:
                     gram = x_tr.T @ x_tr + alpha * torch.eye(d_feat, device=use_dev, dtype=torch.float32)
                     w = torch.linalg.solve(gram, x_tr.T @ y_c)
@@ -822,21 +872,39 @@ def _gpu_linear_probe_5fold(
         elif ttype == "classification":
             classes, y_idx = np.unique(y[tr], return_inverse=True)
             n_cls = len(classes)
-            y_tr = torch.from_numpy(y_idx.astype(np.int64)).to(use_dev)
-            w = torch.zeros((x_tr.shape[1], n_cls), device=use_dev, dtype=torch.float32, requires_grad=True)
-            b = torch.zeros((n_cls,), device=use_dev, dtype=torch.float32, requires_grad=True)
-            opt = torch.optim.LBFGS([w, b], lr=1.0, max_iter=60, tolerance_grad=1e-4, line_search_fn="strong_wolfe")
+            if n_cls == 2:
+                # Single-vector binary logistic regression matches sklearn LogisticRegression(C=1.0) exactly.
+                y_bin = torch.from_numpy(y_idx.astype(np.float32)).to(use_dev)
+                w = torch.zeros((x_tr.shape[1],), device=use_dev, dtype=torch.float32, requires_grad=True)
+                b = torch.zeros((), device=use_dev, dtype=torch.float32, requires_grad=True)
+                opt = torch.optim.LBFGS([w, b], lr=1.0, max_iter=100, tolerance_grad=1e-6, line_search_fn="strong_wolfe")
 
-            def closure():
-                opt.zero_grad()
-                logits = x_tr @ w + b
-                loss = F.cross_entropy(logits, y_tr, reduction="sum") + 0.5 * (w * w).sum()
-                loss.backward()
-                return loss
+                def closure():
+                    opt.zero_grad()
+                    logits = x_tr @ w + b
+                    loss = F.binary_cross_entropy_with_logits(logits, y_bin, reduction="mean") + (0.5 / n_tr) * (w * w).sum()
+                    loss.backward()
+                    return loss
 
-            opt.step(closure)
-            with torch.no_grad():
-                p_idx = (x_va @ w + b).argmax(dim=1).cpu().numpy()
+                opt.step(closure)
+                with torch.no_grad():
+                    p_idx = ((x_va @ w + b) > 0.0).long().cpu().numpy()
+            else:
+                y_tr = torch.from_numpy(y_idx.astype(np.int64)).to(use_dev)
+                w = torch.zeros((x_tr.shape[1], n_cls), device=use_dev, dtype=torch.float32, requires_grad=True)
+                b = torch.zeros((n_cls,), device=use_dev, dtype=torch.float32, requires_grad=True)
+                opt = torch.optim.LBFGS([w, b], lr=1.0, max_iter=100, tolerance_grad=1e-6, line_search_fn="strong_wolfe")
+
+                def closure():
+                    opt.zero_grad()
+                    logits = x_tr @ w + b
+                    loss = F.cross_entropy(logits, y_tr, reduction="mean") + (0.5 / n_tr) * (w * w).sum()
+                    loss.backward()
+                    return loss
+
+                opt.step(closure)
+                with torch.no_grad():
+                    p_idx = (x_va @ w + b).argmax(dim=1).cpu().numpy()
             pred[va] = classes[p_idx]
         else:  # multi_label_classification: solve all K OvR binary classifiers simultaneously on GPU!
             y_tr_np = np.asarray(y[tr], dtype=np.float32)
@@ -844,12 +912,12 @@ def _gpu_linear_probe_5fold(
             y_tr = torch.from_numpy(y_tr_np).to(use_dev)
             w = torch.zeros((x_tr.shape[1], n_k), device=use_dev, dtype=torch.float32, requires_grad=True)
             b = torch.zeros((n_k,), device=use_dev, dtype=torch.float32, requires_grad=True)
-            opt = torch.optim.LBFGS([w, b], lr=1.0, max_iter=60, tolerance_grad=1e-4, line_search_fn="strong_wolfe")
+            opt = torch.optim.LBFGS([w, b], lr=1.0, max_iter=100, tolerance_grad=1e-6, line_search_fn="strong_wolfe")
 
             def closure():
                 opt.zero_grad()
                 logits = x_tr @ w + b
-                loss = F.binary_cross_entropy_with_logits(logits, y_tr, reduction="sum") + 0.5 * (w * w).sum()
+                loss = F.binary_cross_entropy_with_logits(logits, y_tr, reduction="mean") * n_k + (0.5 / n_tr) * (w * w).sum()
                 loss.backward()
                 return loss
 
@@ -915,9 +983,15 @@ def _summarize_task_df(task_df: pd.DataFrame, tag: str, modality: str, sample_fr
             "linear_reg_mae": float(-reg_g["linear_probe"].mean()) if len(reg_g) and reg_g["linear_probe"].notna().any() else np.nan,
             "knn_reg_mae": float(-reg_g["knn_probe"].mean()) if len(reg_g) and reg_g["knn_probe"].notna().any() else np.nan,
         }
+        mixed_probe_units = (len(cls_g) > 0) and (len(reg_g) > 0)
         for m in ALL_METRICS:
-            srow[f"{m}_task_mean"] = float(g[m].mean()) if g[m].notna().any() else np.nan
-            srow[f"{m}_ds_mean"] = float(ds_means[m].mean()) if ds_means[m].notna().any() else np.nan
+            if mixed_probe_units and m in {"ridge_probe", "linear_probe", "knn_probe"}:
+                # Never mix classification F1 and regression -MAE into one mean; use *_cls_f1 / *_reg_mae.
+                srow[f"{m}_task_mean"] = np.nan
+                srow[f"{m}_ds_mean"] = np.nan
+            else:
+                srow[f"{m}_task_mean"] = float(g[m].mean()) if g[m].notna().any() else np.nan
+                srow[f"{m}_ds_mean"] = float(ds_means[m].mean()) if ds_means[m].notna().any() else np.nan
         summary_rows.append(srow)
     return summary_rows
 
@@ -1040,7 +1114,7 @@ def run_pretrain_metric_eval(
         sampled_csvs = obj_list[0]
 
     raw = _unwrap(model)
-    was_training = raw.training
+    prev_modes = [(m, m.training) for m in raw.modules()]
     raw.eval()
     t_ext_start = time.perf_counter()
     feats_by_ds: dict[str, dict[str, np.ndarray]] = {}
@@ -1051,8 +1125,8 @@ def run_pretrain_metric_eval(
                 raw, modality, sampled_csvs[ds_name], root_path, cfg, device, rank, world_size
             )
     finally:
-        if was_training:
-            raw.train()
+        for mod, was_tr in prev_modes:
+            mod.train(was_tr)
     if device.type == "cuda":
         torch.cuda.empty_cache()
     extract_sec = time.perf_counter() - t_ext_start
@@ -1073,34 +1147,38 @@ def run_pretrain_metric_eval(
         try:
             t_score_start = time.perf_counter()
             nonprobe_jobs = []
-            probe_jobs = []
+            probe_group_jobs = []
             for ds_name, streams in feats_by_ds.items():
                 for stream_name, mat in streams.items():
-                    nonprobe_jobs.append((ds_name, stream_name, str(sampled_csvs[ds_name]), mat, by_dataset[ds_name], seed, tag))
-                    for task in by_dataset[ds_name]:
-                        probe_jobs.append((ds_name, stream_name, str(sampled_csvs[ds_name]), mat, task, seed, tag))
+                    job = (ds_name, stream_name, str(sampled_csvs[ds_name]), mat, by_dataset[ds_name], seed, tag)
+                    nonprobe_jobs.append(job)
+                    probe_group_jobs.append(job)
 
             LOGGER.info(
-                "[metric_eval] tag=%s extracted in %.1fs; scoring %d non-probe + %d fast CPU probes + GPU linear_probe (workers=%d)...",
-                tag, extract_sec, len(nonprobe_jobs), len(probe_jobs), int(cfg.get("metric_workers", 16)),
+                "[metric_eval] tag=%s extracted in %.1fs; scoring %d non-probe + %d grouped CPU probe jobs + GPU linear_probe (workers=%d)...",
+                tag, extract_sec, len(nonprobe_jobs), len(probe_group_jobs), int(cfg.get("metric_workers", 16)),
             )
             metric_workers = max(1, int(cfg.get("metric_workers", 16)))
             all_rows = []
+            probe_res = []
             if metric_workers == 1:
                 for job in nonprobe_jobs:
                     all_rows.extend(_score_nonprobe_job(job))
-                probe_res = [_score_fast_probes_cpu(j) for j in probe_jobs]
+                for job in probe_group_jobs:
+                    probe_res.extend(_score_fast_probes_group_cpu(job))
             else:
                 mp_ctx = multiprocessing.get_context("spawn")
                 with ProcessPoolExecutor(
-                    max_workers=min(metric_workers, max(len(nonprobe_jobs), len(probe_jobs), 1)),
+                    max_workers=min(metric_workers, max(len(nonprobe_jobs) + len(probe_group_jobs), 1)),
                     mp_context=mp_ctx,
+                    initializer=_init_metric_worker,
                 ) as ex:
                     fut_np = ex.map(_score_nonprobe_job, nonprobe_jobs)
-                    fut_pr = ex.map(_score_fast_probes_cpu, probe_jobs)
+                    fut_pr = ex.map(_score_fast_probes_group_cpu, probe_group_jobs)
                     for part in fut_np:
                         all_rows.extend(part)
-                    probe_res = list(fut_pr)
+                    for part in fut_pr:
+                        probe_res.extend(part)
 
             row_map = {(r["stream"], r["task_id"]): r for r in all_rows}
             for stream_name, tid, vals, sec in probe_res:
@@ -1139,10 +1217,16 @@ def run_pretrain_metric_eval(
 
             task_df = pd.DataFrame(all_rows)
             task_csv = eval_dir / f"{tag}_tasks.csv"
-            task_df.to_csv(task_csv, index=False)
+            tmp_task = task_csv.with_suffix(f".tmp.{os.getpid()}.csv")
+            task_df.to_csv(tmp_task, index=False)
+            os.replace(tmp_task, task_csv)
 
             n_clips = int(sum(int(np.isfinite(next(iter(s.values()))).all(axis=1).sum()) for s in feats_by_ds.values() if s))
-            summary_rows = _summarize_task_df(task_df, tag, modality, sample_fraction, n_clips, extract_sec, score_sec, total_sec)
+            if len(task_df) > 0:
+                summary_rows = _summarize_task_df(task_df, tag, modality, sample_fraction, n_clips, extract_sec, score_sec, total_sec)
+            else:
+                LOGGER.warning("[metric_eval] tag=%s produced zero valid task rows", tag)
+                summary_rows = []
             for srow in summary_rows:
                 LOGGER.info(
                     "[metric_eval] tag=%s stream=%s clips=%d tasks=%d extract=%.1fs score=%.1fs | "
@@ -1153,19 +1237,24 @@ def run_pretrain_metric_eval(
                     srow["hscore_task_mean"], srow["label_cka_task_mean"],
                 )
 
-            summary_csv = eval_dir / "summary.csv"
-            sum_df = pd.DataFrame(summary_rows)
-            if summary_csv.is_file():
-                old = pd.read_csv(summary_csv)
-                sum_df = pd.concat([old, sum_df], ignore_index=True)
-                sum_df = sum_df.drop_duplicates(subset=["tag", "stream"], keep="last")
-            sum_df.to_csv(summary_csv, index=False)
+            if summary_rows:
+                summary_csv = eval_dir / "summary.csv"
+                sum_df = pd.DataFrame(summary_rows)
+                if summary_csv.is_file():
+                    old = pd.read_csv(summary_csv)
+                    sum_df = pd.concat([old, sum_df], ignore_index=True)
+                    sum_df = sum_df.drop_duplicates(subset=["tag", "stream"], keep="last")
+                tmp_sum = summary_csv.with_suffix(f".tmp.{os.getpid()}.csv")
+                sum_df.to_csv(tmp_sum, index=False)
+                os.replace(tmp_sum, summary_csv)
 
-            resolved_step = _parse_step_num(tag) if step_num is None else int(step_num)
-            _write_down_metric_files(Path(out_dir) / "logs", resolved_step, summary_rows)
+                resolved_step = _parse_step_num(tag) if step_num is None else int(step_num)
+                _write_down_metric_files(Path(out_dir) / "logs", resolved_step, summary_rows)
             marker_status = "ok\n"
         finally:
-            done_marker.write_text(marker_status, encoding="utf-8")
+            tmp_marker = done_marker.with_name(f".{done_marker.name}.tmp.{os.getpid()}")
+            tmp_marker.write_text(marker_status, encoding="utf-8")
+            os.replace(tmp_marker, done_marker)
     elif world_size > 1 and dist.is_available() and dist.is_initialized():
         while not done_marker.exists():
             time.sleep(0.5)

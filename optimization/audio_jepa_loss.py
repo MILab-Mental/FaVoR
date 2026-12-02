@@ -14,7 +14,7 @@ def jepa_loss(preds, targets, target_positions):
     D = preds.shape[-1]
 
     preds = preds.view(B, K, N, D)
-    targets = targets.unsqueeze(1).repeat(1, K, 1, 1)  # [B, K, N, D]
+    targets = targets.unsqueeze(1).expand(-1, K, -1, -1)  # [B, K, N, D]
 
     loss = F.mse_loss(preds, targets, reduction="none")  # [B, K, N, D]
     loss = loss.mean(dim=-1)                             # [B, K, N]

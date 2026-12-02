@@ -84,6 +84,8 @@ class VideoLeJEPAMultiCrop:
             frames = frames.permute(0, 3, 1, 2)
         if frames.shape[1] == 4:
             frames = frames[:, :3]
+        elif frames.shape[1] == 1:
+            frames = frames.expand(-1, 3, -1, -1)
         global_video = self.global_transform(frames).permute(1, 0, 2, 3).contiguous()
         local_video = torch.stack(
             [self.local_transform(frames).permute(1, 0, 2, 3) for _ in range(self.local_views)]

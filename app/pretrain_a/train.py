@@ -6,6 +6,7 @@ import logging
 import math
 import random
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -25,13 +26,9 @@ from utils.audio_pretrain_logging import (
     save_audio_pretrain_curves,
     write_audio_pretrain_history,
 )
+from utils.train_common import dist_state as _state
 
 LOGGER = logging.getLogger(__name__)
-
-
-def _state():
-    enabled = dist.is_available() and dist.is_initialized()
-    return enabled, dist.get_rank() if enabled else 0, dist.get_world_size() if enabled else 1
 
 
 def _optimizer(model, cfg):
@@ -43,7 +40,12 @@ def _optimizer(model, cfg):
         if not parameter.requires_grad:
             continue
         pretrained = name.startswith("encoder.")
-        no_decay = parameter.ndim <= 1 or "norm" in name.lower() or name.endswith("bias")
+        no_decay = (
+            parameter.ndim <= 1
+            or "norm" in name.lower()
+            or name.endswith("bias")
+            or "extra_tokens" in name
+        )
         family = "pretrained" if pretrained else "new"
         decay = "no_decay" if no_decay else "decay"
         groups[f"{family}_{decay}"].append(parameter)
@@ -74,9 +76,9 @@ def _lr_step(optimizer, step, cfg):
     total = int(cfg["total_steps"])
     final_scale = float(cfg.get("final_lr_scale", 0.0))
     if step < warmup:
-        scale = step / max(1, warmup)
+        scale = (step + 1) / max(1, warmup)
     else:
-        progress = (step - warmup) / max(1, total - warmup)
+        progress = min(1.0, max(0.0, (step - warmup) / max(1, total - warmup)))
         scale = final_scale + (1 - final_scale) * 0.5 * (1 + math.cos(math.pi * progress))
     for group in optimizer.param_groups:
         group["lr"] = group["base_lr"] * scale
@@ -215,14 +217,22 @@ def main(args):
                 history = [row for row in checkpoint.get("history", []) if int(row["step"]) <= step]
         write_audio_pretrain_history(history_path, history)
 
+    dtype_name = str(meta.get("dtype", "bfloat16")).lower()
+    amp_dtype = torch.bfloat16 if dtype_name == "bfloat16" else torch.float16
+    mixed = device.type == "cuda" and dtype_name in {"bfloat16", "float16"}
+    scaler = torch.amp.GradScaler("cuda", enabled=mixed and dtype_name == "float16")
+
     model.to(device)
     optimizer = _optimizer(model, opt_cfg)
-    if resume_path is not None and checkpoint.get("optimizer") is not None:
-        optimizer.load_state_dict(checkpoint["optimizer"])
+    if resume_path is not None:
+        if checkpoint.get("optimizer") is not None:
+            optimizer.load_state_dict(checkpoint["optimizer"])
+        if scaler.is_enabled() and checkpoint.get("scaler") is not None:
+            scaler.load_state_dict(checkpoint["scaler"])
     elif is_main:
         save_audio_pretrain_checkpoint(
             folder / "init.pt", model=model, optimizer=optimizer, step=0, epoch=0,
-            args=args, history=history,
+            args=args, history=history, scaler=scaler,
         )
     if distributed:
         model = DistributedDataParallel(
@@ -244,13 +254,10 @@ def main(args):
         raise ValueError("meta.log_every_steps must be at least 1")
     if save_every < 0:
         raise ValueError("meta.save_every_steps must be non-negative")
-    dtype_name = str(meta.get("dtype", "bfloat16")).lower()
-    amp_dtype = torch.bfloat16 if dtype_name == "bfloat16" else torch.float16
-    mixed = device.type == "cuda" and dtype_name in {"bfloat16", "float16"}
-    scaler = torch.amp.GradScaler("cuda", enabled=mixed and dtype_name == "float16")
     optimizer.zero_grad(set_to_none=True)
     micro_step = 0
     window = _empty_window()
+    step_buf = _empty_window()
     window_started = time.perf_counter()
 
     while step < total_steps:
@@ -258,35 +265,45 @@ def main(args):
         for waveforms, lengths in loader:
             waveforms = waveforms.to(device, non_blocking=True)
             lengths = lengths.to(device, non_blocking=True)
-            _lr_step(optimizer, step, opt_cfg)
-            with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=mixed):
-                loss, logs = model(waveforms, valid_wave_lens=lengths, step=step, total_steps=total_steps)
-                scaled_loss = loss / accumulation
-            scaler.scale(scaled_loss).backward()
-            window["loss"] += float(loss.detach())
-            window["context_ratio"] += float(logs["context_ratio"])
-            window["target_ratio"] += float(logs["target_ratio"])
-            window["pad_ratio"] += float(logs["pad_ratio"])
-            window["target_std"] += float(logs["target_std"])
-            window["micro_batches"] += 1
-            window["samples"] += int(waveforms.shape[0])
+            should_step = (micro_step + 1) % accumulation == 0
+            sync_ctx = nullcontext() if (should_step or not hasattr(model, "no_sync")) else model.no_sync()
+            with sync_ctx:
+                with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=mixed):
+                    loss, logs = model(waveforms, valid_wave_lens=lengths, step=step, total_steps=total_steps)
+                    scaled_loss = loss / accumulation
+                scaler.scale(scaled_loss).backward()
+            step_buf["loss"] += float(loss.detach())
+            step_buf["context_ratio"] += float(logs["context_ratio"])
+            step_buf["target_ratio"] += float(logs["target_ratio"])
+            step_buf["pad_ratio"] += float(logs["pad_ratio"])
+            step_buf["target_std"] += float(logs["target_std"])
+            step_buf["micro_batches"] += 1
+            step_buf["samples"] += int(waveforms.shape[0])
             micro_step += 1
-            if micro_step % accumulation:
+            if not should_step:
                 continue
+            _lr_step(optimizer, step, opt_cfg)
             scaler.unscale_(optimizer)
             grad_norm = torch.nn.utils.clip_grad_norm_(
                 model.parameters(), float(opt_cfg.get("clip_grad_norm", 1.0))
             )
-            window["grad_norm"] += float(grad_norm.detach())
-            window["optimizer_updates"] += 1
+            prev_scale = scaler.get_scale() if scaler.is_enabled() else None
             scaler.step(optimizer)
             scaler.update()
             optimizer.zero_grad(set_to_none=True)
+            if prev_scale is not None and scaler.get_scale() < prev_scale:
+                step_buf = _empty_window()
+                continue
 
+            for key in step_buf:
+                window[key] += step_buf[key]
+            step_buf = _empty_window()
+            window["grad_norm"] += float(grad_norm.detach())
+            window["optimizer_updates"] += 1
             ema_cfg = opt_cfg["ema"]
             progress = min(1.0, step / max(1, int(ema_cfg["anneal_steps"])))
             decay = float(ema_cfg["start"]) + progress * (float(ema_cfg["end"]) - float(ema_cfg["start"]))
-            _ema_update(raw_model.target_encoder.context_encoder, raw_model.encoder.context_encoder, decay)
+            _ema_update(raw_model.target_encoder, raw_model.encoder, decay)
             step += 1
             log_due = step == 1 or step % log_every == 0 or step >= total_steps
             if log_due:
@@ -322,7 +339,7 @@ def main(args):
                 if is_main:
                     save_audio_pretrain_checkpoint(
                         latest_path, model=model, optimizer=optimizer,
-                        step=step, epoch=epoch, args=args, history=history,
+                        step=step, epoch=epoch, args=args, history=history, scaler=scaler,
                     )
                     save_audio_pretrain_curves(history, curves_path)
                 from utils.pretrain_metric_eval import run_pretrain_metric_eval
@@ -334,7 +351,7 @@ def main(args):
     if is_main:
         save_audio_pretrain_checkpoint(
             latest_path, model=model, optimizer=optimizer, step=step, epoch=epoch,
-            args=args, history=history,
+            args=args, history=history, scaler=scaler,
         )
         save_audio_pretrain_curves(history, curves_path)
     if distributed:

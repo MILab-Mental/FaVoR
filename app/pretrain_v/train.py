@@ -39,6 +39,7 @@ from models.video_jepa.utils.masking import apply_masks
 from utils.distributed import init_distributed
 from utils.logging import AverageMeter, CSVLogger, get_logger, gpu_timer
 from utils.eval_metrics import PretrainEvalMetrics
+from utils.train_common import atomic_torch_save
 
 # --
 log_timings = True
@@ -179,11 +180,10 @@ def main(args):
     ema = cfgs_opt.get("ema")
     betas = cfgs_opt.get("betas", (0.9, 0.999))
     eps = cfgs_opt.get("eps", 1.0e-8)
+    clip_grad = cfgs_opt.get("clip_grad", cfgs_opt.get("clip_grad_norm"))
     # ----------------------------------------------------------------------- #
     # ----------------------------------------------------------------------- #
 
-    np.random.seed(seed)
-    torch.manual_seed(seed)
     torch.backends.cudnn.benchmark = True
     try:
         mp.set_start_method("spawn")
@@ -194,9 +194,15 @@ def main(args):
     world_size, rank = init_distributed()
     logger.info(f"Initialized (rank/world-size) {rank}/{world_size}")
 
+    rank_seed = int(seed) + int(rank)
+    random.seed(rank_seed)
+    np.random.seed(rank_seed)
+    torch.manual_seed(rank_seed)
+
     # -- set device
     if not torch.cuda.is_available():
         device = torch.device("cpu")
+        mixed_precision = False
     else:
         device = torch.device("cuda:0")
         torch.cuda.set_device(device)
@@ -322,6 +328,7 @@ def main(args):
         num_epochs=num_epochs,
         ipe_scale=ipe_scale,
         mixed_precision=mixed_precision,
+        use_scaler=(mixed_precision and dtype == torch.float16),
         betas=betas,
         eps=eps,
     )
@@ -377,7 +384,7 @@ def main(args):
 
     start_epoch = 0
     # -- load training checkpoint
-    if load_model or os.path.exists(latest_path):
+    if load_path is not None:
         (
             encoder,
             predictor,
@@ -423,7 +430,7 @@ def main(args):
             "lr": lr,
         }
         try:
-            torch.save(save_dict, path)
+            atomic_torch_save(save_dict, path)
         except Exception as e:
             logger.info(f"Encountered exception when saving checkpoint: {e}")
 
@@ -530,34 +537,47 @@ def main(args):
                     return loss
 
                 # Step 1. Forward
-                with torch.cuda.amp.autocast(dtype=dtype, enabled=mixed_precision):
+                with torch.amp.autocast(device_type=device.type, dtype=dtype, enabled=mixed_precision):
                     h = forward_target(clips)
                     z = forward_context(clips)
                     loss = loss_fn(z, h)  # jepa prediction loss
 
                 # Step 2. Backward & step
-                if mixed_precision:
+                skipped_step = False
+                if scaler is not None:
+                    prev_scale = scaler.get_scale()
                     scaler.scale(loss).backward()
                     scaler.unscale_(optimizer)
-                else:
-                    loss.backward()
-                if mixed_precision:
+                    if clip_grad and float(clip_grad) > 0:
+                        torch.nn.utils.clip_grad_norm_(
+                            [p for g in optimizer.param_groups for p in g["params"]], float(clip_grad)
+                        )
                     scaler.step(optimizer)
                     scaler.update()
+                    skipped_step = scaler.get_scale() < prev_scale
                 else:
+                    loss.backward()
+                    if clip_grad and float(clip_grad) > 0:
+                        torch.nn.utils.clip_grad_norm_(
+                            [p for g in optimizer.param_groups for p in g["params"]], float(clip_grad)
+                        )
                     optimizer.step()
                 optimizer.zero_grad()
 
-                # Step 3. momentum update of target encoder
-                m = next(momentum_scheduler)
-                with torch.no_grad():
-                    params_k = []
-                    params_q = []
-                    for param_q, param_k in zip(encoder.parameters(), target_encoder.parameters()):
-                        params_k.append(param_k)
-                        params_q.append(param_q)
-                    torch._foreach_mul_(params_k, m)
-                    torch._foreach_add_(params_k, params_q, alpha=1 - m)
+                # Step 3. momentum update of target encoder (skip on overflowed FP16 step)
+                if skipped_step:
+                    scheduler._step = max(0.0, scheduler._step - 1.0)
+                    wd_scheduler._step = max(0.0, wd_scheduler._step - 1.0)
+                else:
+                    m = next(momentum_scheduler)
+                    with torch.no_grad():
+                        params_k = []
+                        params_q = []
+                        for param_q, param_k in zip(encoder.parameters(), target_encoder.parameters()):
+                            params_k.append(param_k)
+                            params_q.append(param_q)
+                        torch._foreach_mul_(params_k, m)
+                        torch._foreach_add_(params_k, params_q, alpha=1 - m)
 
                 return (
                     float(loss),

@@ -6,6 +6,7 @@ import torch
 from models.video_lejepa import load_vjepa_encoder
 from models.audio_lejepa import load_emotion2vec_encoder
 from utils.audio_checkpoint import audio_backbone_state
+from utils.train_common import atomic_torch_save
 
 LOGGER = logging.getLogger(__name__)
 SCHEMA = 'favor.va_lejepa.v1'
@@ -104,20 +105,26 @@ def save_checkpoint(path, model, optimizer=None, scaler=None, ema=None, step=0, 
                  optimizer=optimizer.state_dict() if optimizer else None,
                  scaler=scaler.state_dict() if scaler else None, ema=ema_state,
                  state_dict_ema=ema_state['shadow'] if ema_state else None, **extra)
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + '.tmp')
-    torch.save(state, temporary)
-    os.replace(temporary, path)
+    atomic_torch_save(state, path)
 
 
-def load_checkpoint(path, model, optimizer=None, scaler=None, ema=None, *, allow_new_branches=False):
+def load_checkpoint(path, model, optimizer=None, scaler=None, ema=None, *,
+                    allow_new_branches=False, weight_source='model'):
     checkpoint = torch.load(path, map_location='cpu', weights_only=False, mmap=True)
     if checkpoint.get('schema') != SCHEMA:
         raise ValueError('not a VA-LeJEPA checkpoint')
+    if weight_source not in {'model', 'ema'}:
+        raise ValueError("weight_source must be 'model' or 'ema'")
     raw = model.module if hasattr(model, 'module') else model
     va = raw.va if hasattr(raw, 'va') else raw
     state = strip_ddp(checkpoint['model'])
+    if weight_source == 'ema':
+        ema_shadow = checkpoint.get('state_dict_ema')
+        if ema_shadow is None and isinstance(checkpoint.get('ema'), dict):
+            ema_shadow = checkpoint['ema'].get('shadow') or checkpoint['ema'].get('teacher')
+        if not isinstance(ema_shadow, dict):
+            raise ValueError('EMA weight_source requested but EMA weights are absent from checkpoint')
+        state = {**state, **strip_ddp(ema_shadow)}
     if len(va.loss_projectors) == 0:
         state = {k: v for k, v in state.items()
                  if not (k.startswith('loss_projectors.') or k.startswith('va.loss_projectors.'))}

@@ -196,15 +196,17 @@ class VALeJEPAV2Modules(nn.Module):
     """Pretraining-only modules (Predictor, target projectors, initial-encoder anchor adapters)."""
 
     def __init__(self, common_dim=768, proj_dim=256, pred_dim=512, pred_depth=4, num_latents=8,
-                 v_layers=5, a_layers=5, enc_dim=1024):
+                 v_layers=5, a_layers=5, enc_dim=1024, v_enc_dim=None, a_enc_dim=None):
         super().__init__()
+        v_dim = int(enc_dim if v_enc_dim is None else v_enc_dim)
+        a_dim = int(enc_dim if a_enc_dim is None else a_enc_dim)
         self.proj_dim = int(proj_dim)
         self.predictor = MultimodalJEPAPredictor(common_dim, pred_dim, proj_dim, depth=pred_depth, num_latents=num_latents)
         self.proj_v = Projector(common_dim, common_dim * 2, proj_dim, norm_layer=nn.LayerNorm)
         self.proj_a = Projector(common_dim, common_dim * 2, proj_dim, norm_layer=nn.LayerNorm)
         self.proj_m = Projector(common_dim, 2048, proj_dim, norm_layer=nn.LayerNorm)
-        self.anchor_v = nn.ModuleList([nn.Linear(enc_dim, enc_dim, bias=False) for _ in range(v_layers)])
-        self.anchor_a = nn.ModuleList([nn.Linear(enc_dim, enc_dim, bias=False) for _ in range(a_layers)])
+        self.anchor_v = nn.ModuleList([nn.Linear(v_dim, v_dim, bias=False) for _ in range(v_layers)])
+        self.anchor_a = nn.ModuleList([nn.Linear(a_dim, a_dim, bias=False) for _ in range(a_layers)])
         for m in list(self.anchor_v) + list(self.anchor_a):
             nn.init.eye_(m.weight)
 
@@ -220,6 +222,7 @@ class VABranchLossV2(nn.Module):
         self.sigreg_tok = SIGReg(knots=int(sig_cfg.get('knots', 17)), num_proj=int(sig_cfg.get('num_proj', 1024)), normalize_by_n=True)
         self.w_gl = float(cfg.get('w_gl', 0.5))
         self.w_inv_m = float(cfg.get('w_inv_m', 0.10))
+        self.w_inv_tok = float(cfg.get('w_inv_tok', 0.05))
         self.w_sig_glob = float(cfg.get('w_sig_glob', 0.05))
         self.w_sig_tok = float(cfg.get('w_sig_tok', 0.02))
         self.w_anc = float(cfg.get('w_anc', 0.20))
@@ -305,6 +308,21 @@ class VABranchLossV2(nn.Module):
                 ).float()
                 loss_inv_m = (views_m - views_m.mean(dim=1, keepdim=True)).square().mean()
 
+            # Visible-token consistency on proj_v/proj_a so target projectors always receive invariance gradients.
+            loss_inv_tok = zero
+            if self.w_inv_tok > 0:
+                vis_v = out['valid_masks']['video'] & (~mv)
+                vis_a = out['valid_masks']['audio'] & (~ma)
+                inv_parts = []
+                if vis_v.any():
+                    zv_ln = F.layer_norm(out['z_tok_v'][vis_v].float(), (out['z_tok_v'].shape[-1],))
+                    inv_parts.append(F.smooth_l1_loss(zv_ln, out['target_v'][vis_v].float()))
+                if vis_a.any():
+                    za_ln = F.layer_norm(out['z_tok_a'][vis_a].float(), (out['z_tok_a'].shape[-1],))
+                    inv_parts.append(F.smooth_l1_loss(za_ln, out['target_a'][vis_a].float()))
+                if inv_parts:
+                    loss_inv_tok = sum(inv_parts) / len(inv_parts)
+
             # Dual SIGReg (global multi-latent + frame-level V/A tokens).
             all_m = torch.cat([out['z_ctx_m'], *out['z_loc_m']], dim=1).float().permute(1, 0, 2)  # [V*8, B, D]
             loss_sig_glob = self.sigreg_glob(all_m)
@@ -332,6 +350,7 @@ class VABranchLossV2(nn.Module):
                 loss_cm_tok
                 + self.w_gl * loss_gl
                 + self.w_inv_m * loss_inv_m
+                + self.w_inv_tok * loss_inv_tok
                 + self.w_sig_glob * loss_sig_glob
                 + self.w_sig_tok * loss_sig_tok
                 + self.w_anc * loss_anc
@@ -344,7 +363,8 @@ class VABranchLossV2(nn.Module):
 
         return dict(
             loss=total, loss_cm_tok=loss_cm_tok, loss_cm_v=loss_v, loss_cm_a=loss_a,
-            loss_gl=loss_gl, loss_inv_m=loss_inv_m, loss_sig_glob=loss_sig_glob, loss_sig_tok=loss_sig_tok,
+            loss_gl=loss_gl, loss_inv_m=loss_inv_m, loss_inv_tok=loss_inv_tok,
+            loss_sig_glob=loss_sig_glob, loss_sig_tok=loss_sig_tok,
             loss_anc=loss_anc, loss_geom=loss_geom, loss_pros=loss_pros, loss_div=loss_div,
             r2_cm_v=r2_v, r2_cm_a=r2_a, r2_geom=r2_geom, r2_pros=r2_pros,
             embedding_std=stats_glob['embedding_std'], rankme_pooled=stats_glob['rankme'],

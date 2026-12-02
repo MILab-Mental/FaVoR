@@ -3,9 +3,10 @@ optimization:
   ipe: 5000
   ipe_scale: 1.0
   accumulate_grad_batches: 1
-  lr: 0.0004
-  start_lr: 0.0001
-  final_lr: 0.0004
+  lr_pretrained: 3.0e-5
+  lr: 0.00015
+  start_lr: 1.5e-5
+  final_lr: 1.5e-6
   warmup: 12
   weight_decay: 0.04
   final_weight_decay: 0.04
