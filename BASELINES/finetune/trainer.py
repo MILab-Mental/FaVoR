@@ -176,7 +176,12 @@ def main(cfg, args, model=None):
         from BASELINES.common.distributed import checkpoint_blocks
         checkpoint_blocks(model)
     if cfg['data'].get('num_sentence') and not cfg.get('no_save'):
-        cfg['data']['batch_size']=min(2,int(cfg['data'].get('batch_size',8)))
+        limit=int(cfg.get('instance_batch_limit',2))
+        if limit not in (1,2,4,8):
+            raise ValueError('instance_batch_limit must divide 8 and be between 1 and 8')
+        cfg['data']['batch_size']=min(limit,int(cfg['data'].get('batch_size',8)))
+        if cfg['data']['batch_size'] not in (1,2,4,8):
+            raise ValueError('instance batch size must divide 8')
         cfg['optimization']['gradient_accumulation']=8//cfg['data']['batch_size']
     if profile:
         loader_started = perf_counter()

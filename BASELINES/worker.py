@@ -139,7 +139,12 @@ def finetune(base,tasks,test,encoder_state=None):
             continue
         configure_instances(cfg,modality)
         if not test and cfg['data'].get('num_sentence'):
-            cfg['data']['batch_size']=min(2,int(cfg['data'].get('batch_size',8)))
+            limit=int(cfg.get('instance_batch_limit',2))
+            if limit not in (1,2,4,8):
+                raise ValueError('instance_batch_limit must divide 8 and be between 1 and 8')
+            cfg['data']['batch_size']=min(limit,int(cfg['data'].get('batch_size',8)))
+            if cfg['data']['batch_size'] not in (1,2,4,8):
+                raise ValueError('instance batch size must divide 8')
             cfg['optimization']['gradient_accumulation']=8//cfg['data']['batch_size']
         if cfg['data']['task']=='regression':cfg['data']['num_class']=1
         folder=OUTPUT_ROOT/'finetune'/cfg['model']['id']/cfg['experiment']
