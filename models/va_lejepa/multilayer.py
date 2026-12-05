@@ -79,7 +79,7 @@ class DynamicSpatialQueryCompressor(nn.Module):
     """Temporal delta + identity-centering residual + 2D-Gaussian-biased K_v spatial queries."""
 
     def __init__(self, in_dim=1024, out_dim=768, num_queries=4, nhead=8,
-                 use_dynamic_delta=True, use_spatial_prior=True, coord_scale=1.0):
+                 use_dynamic_delta=True, use_spatial_prior=True, coord_scale=10.0):
         super().__init__()
         self.num_queries = int(num_queries)
         self.nhead = int(nhead)
@@ -122,7 +122,7 @@ class DynamicSpatialQueryCompressor(nn.Module):
         self.prior_log_sigma = nn.Parameter(init_log_sigma)
 
     @staticmethod
-    def _grid_coords_and_pe(spatial, dim, device, dtype, coord_scale=1.0):
+    def _grid_coords_and_pe(spatial, dim, device, dtype, coord_scale=10.0):
         side = int(round(math.sqrt(spatial)))
         ys = torch.linspace(-1.0, 1.0, side, device=device, dtype=torch.float32)
         xs = torch.linspace(-1.0, 1.0, side, device=device, dtype=torch.float32)
@@ -183,7 +183,7 @@ class DynamicSpatialQueryCompressor(nn.Module):
 class VADAwareAudioQueryCompressor(nn.Module):
     """Vectorized segment-softmax K_a-query compression inside physical video time bins."""
 
-    def __init__(self, in_dim=1024, out_dim=768, num_queries=2, use_vad_bias=True, coord_scale=1.0):
+    def __init__(self, in_dim=1024, out_dim=768, num_queries=2, use_vad_bias=True, coord_scale=10.0):
         super().__init__()
         self.num_queries = int(num_queries)
         self.out_dim = int(out_dim)

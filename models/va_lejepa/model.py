@@ -30,7 +30,7 @@ class MultiLayerInputAdapter(nn.Module):
         self.audio_layers = tuple(int(i) for i in cfg.get('audio_out_layers', [0, 2, 4, 6, 8]))
         self.video_mix = LayerWeightedMix(len(self.video_layers), video_dim)
         self.audio_mix = LayerWeightedMix(len(self.audio_layers), audio_dim)
-        coord_scale = float(cfg.get('coord_scale', 1.0))
+        coord_scale = float(cfg.get('coord_scale', 10.0))
         self.video_comp = DynamicSpatialQueryCompressor(
             in_dim=video_dim, out_dim=common_dim,
             num_queries=int(cfg.get('video_queries', 4)),

@@ -50,6 +50,11 @@ for _p in (str(METRIC_DIR), str(METRIC_SCRIPTS_DIR)):
 import extra_metrics as metric_extra  # noqa: E402
 import metrics as metric_core  # noqa: E402
 import score20 as metric_score20  # noqa: E402
+from utils.metric_eval_gpu import (  # noqa: E402
+    gpu_linear_probe_5fold,
+    parc_sample_indices,
+    score_dataset_stream_gpu,
+)
 
 LOGGER = logging.getLogger(__name__)
 ALL_METRICS = list(metric_core.METRICS) + list(metric_extra.EXTRA)
@@ -625,41 +630,9 @@ def _init_metric_worker() -> None:
 
 def _parc_capped(reduced: np.ndarray, yt: np.ndarray, seed: int, max_n: int = 2000) -> float:
     """Exact PARC on PCA-32, capped via unbiased stratified sampling to <=max_n rows."""
-    n = len(yt)
-    if n <= max_n:
-        return float(metric_extra.parc(reduced, yt))
-    rng = np.random.default_rng(seed)
-    classes, inv = np.unique(yt, return_inverse=True)
-    n_cls = len(classes)
-    if n_cls < 2:
+    sel = parc_sample_indices(yt, seed, max_n=max_n)
+    if sel is None:
         return np.nan
-    c_indices = [np.flatnonzero(inv == c) for c in range(n_cls)]
-    counts = np.asarray([len(idx) for idx in c_indices], dtype=np.int64)
-    # Exact largest-remainder stratified quotas summing to min(max_n, n).
-    target = min(max_n, n)
-    raw = counts * (target / float(n))
-    quotas = np.minimum(counts, np.maximum(np.floor(raw).astype(np.int64), np.minimum(counts, 2)))
-    while quotas.sum() > target:
-        over = np.flatnonzero(quotas > np.minimum(counts, 2))
-        if len(over) == 0:
-            over = np.flatnonzero(quotas > 1)
-        if len(over) == 0:
-            break
-        drop_c = over[np.argmax(quotas[over] - raw[over])]
-        quotas[drop_c] -= 1
-    rem = int(target - quotas.sum())
-    if rem > 0:
-        headroom = counts - quotas
-        frac = np.where(headroom > 0, raw - quotas, -np.inf)
-        for c in np.argsort(-frac):
-            if rem <= 0:
-                break
-            add = min(rem, int(headroom[c]))
-            if add > 0:
-                quotas[c] += add
-                rem -= add
-    picks = [rng.choice(c_indices[c], size=int(quotas[c]), replace=False) for c in range(n_cls) if quotas[c] > 0]
-    sel = np.sort(np.concatenate(picks))
     return float(metric_extra.parc(reduced[sel], yt[sel]))
 
 
@@ -823,114 +796,7 @@ def _score_fast_probes_group_cpu(payload: tuple) -> list[tuple[str, str, dict, f
     return results
 
 
-def _gpu_linear_probe_5fold(
-    x: np.ndarray,
-    y: np.ndarray,
-    active: np.ndarray,
-    fold_ids: np.ndarray,
-    ttype: str,
-    device: torch.device,
-) -> float:
-    """Exact L2-regularized (C=1.0) linear_probe on GPU via PyTorch L-BFGS / near-OLS ridge."""
-    from sklearn.metrics import f1_score, mean_absolute_error
-
-    if active.sum() < 5 or (ttype == "classification" and len(np.unique(y[active])) < 2):
-        return float("nan")
-    pred = np.full_like(y, np.nan, dtype=float)
-    use_dev = device if device.type == "cuda" else torch.device("cpu")
-
-    for f in range(5):
-        tr = active & (fold_ids != f)
-        va = active & (fold_ids == f)
-        if not va.any() or tr.sum() < 2 or (ttype == "classification" and len(np.unique(y[tr])) < 2):
-            continue
-        x_tr_np = np.asarray(x[tr], dtype=np.float32)
-        x_va_np = np.asarray(x[va], dtype=np.float32)
-        mu = x_tr_np.mean(axis=0, keepdims=True)
-        sd = x_tr_np.std(axis=0, keepdims=True)
-        sd = np.where(sd > 1e-8, sd, 1.0)
-        x_tr = torch.from_numpy((x_tr_np - mu) / sd).to(use_dev)
-        x_va = torch.from_numpy((x_va_np - mu) / sd).to(use_dev)
-        n_tr = x_tr.shape[0]
-
-        if ttype == "regression":
-            y_tr = torch.from_numpy(np.asarray(y[tr], dtype=np.float32)).to(use_dev).unsqueeze(1)
-            with torch.no_grad():
-                y_mean = y_tr.mean(dim=0, keepdim=True)
-                y_c = y_tr - y_mean
-                d_feat = x_tr.shape[1]
-                # Near-OLS linear probe (alpha=1e-4) distinct from ridge_probe (alpha=1.0).
-                alpha = 1e-4
-                if n_tr >= d_feat:
-                    gram = x_tr.T @ x_tr + alpha * torch.eye(d_feat, device=use_dev, dtype=torch.float32)
-                    w = torch.linalg.solve(gram, x_tr.T @ y_c)
-                else:
-                    gram = x_tr @ x_tr.T + alpha * torch.eye(n_tr, device=use_dev, dtype=torch.float32)
-                    w = x_tr.T @ torch.linalg.solve(gram, y_c)
-                p_va = (x_va @ w + y_mean).squeeze(1).cpu().numpy()
-            pred[va] = p_va
-        elif ttype == "classification":
-            classes, y_idx = np.unique(y[tr], return_inverse=True)
-            n_cls = len(classes)
-            if n_cls == 2:
-                # Single-vector binary logistic regression matches sklearn LogisticRegression(C=1.0) exactly.
-                y_bin = torch.from_numpy(y_idx.astype(np.float32)).to(use_dev)
-                w = torch.zeros((x_tr.shape[1],), device=use_dev, dtype=torch.float32, requires_grad=True)
-                b = torch.zeros((), device=use_dev, dtype=torch.float32, requires_grad=True)
-                opt = torch.optim.LBFGS([w, b], lr=1.0, max_iter=100, tolerance_grad=1e-6, line_search_fn="strong_wolfe")
-
-                def closure():
-                    opt.zero_grad()
-                    logits = x_tr @ w + b
-                    loss = F.binary_cross_entropy_with_logits(logits, y_bin, reduction="mean") + (0.5 / n_tr) * (w * w).sum()
-                    loss.backward()
-                    return loss
-
-                opt.step(closure)
-                with torch.no_grad():
-                    p_idx = ((x_va @ w + b) > 0.0).long().cpu().numpy()
-            else:
-                y_tr = torch.from_numpy(y_idx.astype(np.int64)).to(use_dev)
-                w = torch.zeros((x_tr.shape[1], n_cls), device=use_dev, dtype=torch.float32, requires_grad=True)
-                b = torch.zeros((n_cls,), device=use_dev, dtype=torch.float32, requires_grad=True)
-                opt = torch.optim.LBFGS([w, b], lr=1.0, max_iter=100, tolerance_grad=1e-6, line_search_fn="strong_wolfe")
-
-                def closure():
-                    opt.zero_grad()
-                    logits = x_tr @ w + b
-                    loss = F.cross_entropy(logits, y_tr, reduction="mean") + (0.5 / n_tr) * (w * w).sum()
-                    loss.backward()
-                    return loss
-
-                opt.step(closure)
-                with torch.no_grad():
-                    p_idx = (x_va @ w + b).argmax(dim=1).cpu().numpy()
-            pred[va] = classes[p_idx]
-        else:  # multi_label_classification: solve all K OvR binary classifiers simultaneously on GPU!
-            y_tr_np = np.asarray(y[tr], dtype=np.float32)
-            n_k = y_tr_np.shape[1]
-            y_tr = torch.from_numpy(y_tr_np).to(use_dev)
-            w = torch.zeros((x_tr.shape[1], n_k), device=use_dev, dtype=torch.float32, requires_grad=True)
-            b = torch.zeros((n_k,), device=use_dev, dtype=torch.float32, requires_grad=True)
-            opt = torch.optim.LBFGS([w, b], lr=1.0, max_iter=100, tolerance_grad=1e-6, line_search_fn="strong_wolfe")
-
-            def closure():
-                opt.zero_grad()
-                logits = x_tr @ w + b
-                loss = F.binary_cross_entropy_with_logits(logits, y_tr, reduction="mean") * n_k + (0.5 / n_tr) * (w * w).sum()
-                loss.backward()
-                return loss
-
-            opt.step(closure)
-            with torch.no_grad():
-                p_va = ((x_va @ w + b) > 0.0).float().cpu().numpy()
-            pred[va] = p_va
-
-    if not np.isfinite(pred[active]).all():
-        return float("nan")
-    if ttype == "regression":
-        return -float(mean_absolute_error(y[active], pred[active]))
-    return float(f1_score(y[active], pred[active], average="macro", zero_division=0))
+_gpu_linear_probe_5fold = gpu_linear_probe_5fold
 
 
 DOWN_PLOT_SPECS = [
@@ -1074,6 +940,238 @@ def _write_down_metric_files(logs_dir: Path, step_num: int, summary_rows: list[d
 # Main public hook for all 5 pretraining apps
 # ---------------------------------------------------------------------------
 
+def _build_gpu_score_payloads(
+    feats_by_ds: dict[str, dict[str, np.ndarray]],
+    by_dataset: dict[str, list[dict]],
+    world_size: int,
+) -> list[dict]:
+    """Partition (dataset, stream, task_chunk) work across GPUs via greedy LPT balancing."""
+    units: list[tuple[float, str, str, list[dict]]] = []
+    for ds_name in sorted(feats_by_ds.keys()):
+        tasks = by_dataset[ds_name]
+        for stream_name in sorted(feats_by_ds[ds_name].keys()):
+            mat = feats_by_ds[ds_name][stream_name]
+            n_valid = int(np.isfinite(mat).all(axis=1).sum())
+            if n_valid < 5:
+                continue
+            # Split multi-task datasets (notably 13 clinical tasks) across GPUs so load stays balanced.
+            n_chunks = world_size if (world_size > 1 and len(tasks) >= 4) else 1
+            if n_chunks > 1:
+                step = (len(tasks) + n_chunks - 1) // n_chunks
+                chunks = [tasks[i : i + step] for i in range(0, len(tasks), step)]
+            else:
+                chunks = [tasks]
+            for chunk in chunks:
+                weight = float(n_valid) * sum(
+                    3.0 if t["task_type"].strip() == "multi_label_classification" else 1.0 for t in chunk
+                )
+                units.append((weight, ds_name, stream_name, chunk))
+
+    units.sort(key=lambda item: (-item[0], item[1], item[2]))
+    loads = [0.0] * max(1, world_size)
+    buckets: list[dict] = [{"mats": {}, "jobs": []} for _ in range(max(1, world_size))]
+    for weight, ds_name, stream_name, chunk in units:
+        r = min(range(len(loads)), key=loads.__getitem__)
+        loads[r] += weight
+        buckets[r]["mats"][(ds_name, stream_name)] = feats_by_ds[ds_name][stream_name]
+        buckets[r]["jobs"].append((ds_name, stream_name, chunk))
+    return buckets
+
+
+def _score_gpu_distributed(
+    feats_by_ds: dict[str, dict[str, np.ndarray]],
+    sampled_csvs: dict[str, Path],
+    by_dataset: dict[str, list[dict]],
+    seed: int,
+    tag: str,
+    device: torch.device,
+    rank: int,
+    world_size: int,
+) -> list[dict]:
+    """Execute exact float64 GPU metric scoring across 1 or N DDP ranks and gather onto rank 0."""
+    is_ddp = world_size > 1 and dist.is_available() and dist.is_initialized()
+    if is_ddp:
+        payloads = _build_gpu_score_payloads(feats_by_ds, by_dataset, world_size) if rank == 0 else None
+        slot = [None]
+        dist.scatter_object_list(slot, payloads, src=0)
+        my_payload = slot[0]
+    else:
+        my_payload = _build_gpu_score_payloads(feats_by_ds, by_dataset, 1)[0]
+
+    local_rows: list[dict] = []
+    local_err = ""
+    try:
+        df_cache: dict[str, pd.DataFrame] = {}
+        for ds_name, stream_name, tasks_chunk in my_payload["jobs"]:
+            if ds_name not in df_cache:
+                df_cache[ds_name] = pd.read_csv(sampled_csvs[ds_name], dtype=str, low_memory=False).fillna("")
+            local_rows.extend(
+                score_dataset_stream_gpu(
+                    dataset_name=ds_name,
+                    stream_name=stream_name,
+                    df=df_cache[ds_name],
+                    x_np=my_payload["mats"][(ds_name, stream_name)],
+                    tasks=tasks_chunk,
+                    seed=seed,
+                    tag=tag,
+                    device=device,
+                    all_metrics=ALL_METRICS,
+                    extract_labels_fn=_extract_labels,
+                    build_fold_ids_fn=_build_fold_ids,
+                )
+            )
+    except Exception as exc:
+        local_err = f"rank={rank}: {exc!r}"
+
+    if not is_ddp:
+        if local_err:
+            raise RuntimeError(local_err)
+        return local_rows
+
+    gathered = [None] * world_size if rank == 0 else None
+    dist.gather_object((local_rows, local_err), gathered, dst=0)
+    err_msg = ""
+    all_rows: list[dict] = []
+    if rank == 0:
+        errs = [e for _, e in gathered if e]
+        err_msg = "; ".join(errs)
+        if not err_msg:
+            for part_rows, _ in gathered:
+                all_rows.extend(part_rows)
+    err_box = [err_msg]
+    dist.broadcast_object_list(err_box, src=0)
+    if err_box[0]:
+        raise RuntimeError(f"GPU metric scoring failed ({err_box[0]})")
+    if rank == 0:
+        all_rows.sort(key=lambda r: (r["stream"], r["dataset"], r["task_id"]))
+    return all_rows
+
+
+def _score_cpu_rank0(
+    feats_by_ds: dict[str, dict[str, np.ndarray]],
+    sampled_csvs: dict[str, Path],
+    by_dataset: dict[str, list[dict]],
+    seed: int,
+    tag: str,
+    cfg: dict,
+    device: torch.device,
+) -> list[dict]:
+    """Legacy 16-worker CPU scoring + rank-0 GPU linear_probe fallback."""
+    nonprobe_jobs = []
+    probe_group_jobs = []
+    for ds_name, streams in feats_by_ds.items():
+        for stream_name, mat in streams.items():
+            job = (ds_name, stream_name, str(sampled_csvs[ds_name]), mat, by_dataset[ds_name], seed, tag)
+            nonprobe_jobs.append(job)
+            probe_group_jobs.append(job)
+
+    metric_workers = max(1, int(cfg.get("metric_workers", 16)))
+    all_rows = []
+    probe_res = []
+    if metric_workers == 1:
+        for job in nonprobe_jobs:
+            all_rows.extend(_score_nonprobe_job(job))
+        for job in probe_group_jobs:
+            probe_res.extend(_score_fast_probes_group_cpu(job))
+    else:
+        mp_ctx = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(
+            max_workers=min(metric_workers, max(len(nonprobe_jobs) + len(probe_group_jobs), 1)),
+            mp_context=mp_ctx,
+            initializer=_init_metric_worker,
+        ) as ex:
+            fut_np = ex.map(_score_nonprobe_job, nonprobe_jobs)
+            fut_pr = ex.map(_score_fast_probes_group_cpu, probe_group_jobs)
+            for part in fut_np:
+                all_rows.extend(part)
+            for part in fut_pr:
+                probe_res.extend(part)
+
+    row_map = {(r["stream"], r["task_id"]): r for r in all_rows}
+    for stream_name, tid, vals, sec in probe_res:
+        r = row_map.get((stream_name, tid))
+        if r is not None:
+            r.update(vals)
+            r["score_seconds"] = float(r.get("score_seconds", 0.0)) + sec
+
+    ds_dfs = {ds_name: pd.read_csv(sampled_csvs[ds_name], dtype=str, low_memory=False).fillna("") for ds_name in feats_by_ds}
+    for ds_name, streams in feats_by_ds.items():
+        df_ds = ds_dfs[ds_name]
+        for stream_name, mat in streams.items():
+            valid = np.isfinite(mat).all(axis=1)
+            if valid.sum() < 5:
+                continue
+            fold_ids = _build_fold_ids(df_ds, valid, ds_name, seed)
+            for task in by_dataset[ds_name]:
+                t_lp = time.perf_counter()
+                tid = task["task_id"].strip()
+                y, active = _extract_labels(df_ds, task)
+                active = active & valid
+                try:
+                    lp_val = gpu_linear_probe_5fold(mat, y, active, fold_ids, task["task_type"].strip(), device)
+                except Exception:
+                    lp_val = float("nan")
+                r = row_map.get((stream_name, tid))
+                if r is not None:
+                    r["linear_probe"] = lp_val
+                    r["score_seconds"] = float(r.get("score_seconds", 0.0)) + (time.perf_counter() - t_lp)
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+    return all_rows
+
+
+def _finalize_metric_outputs(
+    all_rows: list[dict],
+    feats_by_ds: dict[str, dict[str, np.ndarray]],
+    out_dir: str | Path,
+    tag: str,
+    modality: str,
+    sample_fraction: float,
+    extract_sec: float,
+    score_sec: float,
+    total_sec: float,
+    step_num: int | None,
+) -> list[dict]:
+    eval_dir = Path(out_dir) / "metric_eval"
+    eval_dir.mkdir(parents=True, exist_ok=True)
+    task_df = pd.DataFrame(all_rows)
+    task_csv = eval_dir / f"{tag}_tasks.csv"
+    tmp_task = task_csv.with_suffix(f".tmp.{os.getpid()}.csv")
+    task_df.to_csv(tmp_task, index=False)
+    os.replace(tmp_task, task_csv)
+
+    n_clips = int(sum(int(np.isfinite(next(iter(s.values()))).all(axis=1).sum()) for s in feats_by_ds.values() if s))
+    if len(task_df) > 0:
+        summary_rows = _summarize_task_df(task_df, tag, modality, sample_fraction, n_clips, extract_sec, score_sec, total_sec)
+    else:
+        LOGGER.warning("[metric_eval] tag=%s produced zero valid task rows", tag)
+        summary_rows = []
+    for srow in summary_rows:
+        LOGGER.info(
+            "[metric_eval] tag=%s stream=%s clips=%d tasks=%d extract=%.1fs score=%.1fs | "
+            "rankme=%.2f cls_f1(lin/ridge/knn)=%.3f/%.3f/%.3f reg_mae(lin/ridge/knn)=%.3f/%.3f/%.3f hscore=%.3f cka=%.4f",
+            tag, srow["stream"], n_clips, srow["n_tasks"], extract_sec, score_sec,
+            srow["rankme_task_mean"], srow["linear_cls_f1"], srow["ridge_cls_f1"], srow["knn_cls_f1"],
+            srow["linear_reg_mae"], srow["ridge_reg_mae"], srow["knn_reg_mae"],
+            srow["hscore_task_mean"], srow["label_cka_task_mean"],
+        )
+
+    if summary_rows:
+        summary_csv = eval_dir / "summary.csv"
+        sum_df = pd.DataFrame(summary_rows)
+        if summary_csv.is_file():
+            old = pd.read_csv(summary_csv)
+            sum_df = pd.concat([old, sum_df], ignore_index=True)
+            sum_df = sum_df.drop_duplicates(subset=["tag", "stream"], keep="last")
+        tmp_sum = summary_csv.with_suffix(f".tmp.{os.getpid()}.csv")
+        sum_df.to_csv(tmp_sum, index=False)
+        os.replace(tmp_sum, summary_csv)
+
+        resolved_step = _parse_step_num(tag) if step_num is None else int(step_num)
+        _write_down_metric_files(Path(out_dir) / "logs", resolved_step, summary_rows)
+    return summary_rows
+
+
 def run_pretrain_metric_eval(
     model,
     modality: str,
@@ -1087,7 +1185,8 @@ def run_pretrain_metric_eval(
 ) -> dict | None:
     """Run periodic frozen-representation evaluation if `args['metric_eval']['tasks']` is non-empty.
 
-    Safe under DDP (all ranks participate in feature extraction, rank 0 scores & writes CSVs).
+    Safe under DDP: all ranks participate in feature extraction and (by default on CUDA)
+    exact float64 GPU metric scoring; rank 0 summarizes & writes CSVs.
     Restores model train/eval state before returning.
     """
     cfg = args.get("metric_eval") or {}
@@ -1131,140 +1230,70 @@ def run_pretrain_metric_eval(
         torch.cuda.empty_cache()
     extract_sec = time.perf_counter() - t_ext_start
 
-    # Prepare file-based sync marker so non-rank-0 never hits NCCL barrier timeout during CPU scoring.
-    eval_dir = Path(out_dir) / "metric_eval"
-    done_marker = eval_dir / f".sync_{tag}.done"
-    if rank == 0:
-        eval_dir.mkdir(parents=True, exist_ok=True)
-        if done_marker.exists():
-            done_marker.unlink()
-    if world_size > 1 and dist.is_available() and dist.is_initialized():
-        dist.barrier()
+    backend_cfg = str(cfg.get("score_backend", "auto")).strip().lower()
+    use_gpu_backend = (backend_cfg == "gpu") or (backend_cfg == "auto" and device.type == "cuda")
 
     summary_rows = []
-    if rank == 0:
-        marker_status = "err\n"
-        try:
-            t_score_start = time.perf_counter()
-            nonprobe_jobs = []
-            probe_group_jobs = []
-            for ds_name, streams in feats_by_ds.items():
-                for stream_name, mat in streams.items():
-                    job = (ds_name, stream_name, str(sampled_csvs[ds_name]), mat, by_dataset[ds_name], seed, tag)
-                    nonprobe_jobs.append(job)
-                    probe_group_jobs.append(job)
-
+    if use_gpu_backend:
+        t_score_start = time.perf_counter()
+        if rank == 0:
+            n_jobs = sum(len(s) for s in feats_by_ds.values())
             LOGGER.info(
-                "[metric_eval] tag=%s extracted in %.1fs; scoring %d non-probe + %d grouped CPU probe jobs + GPU linear_probe (workers=%d)...",
-                tag, extract_sec, len(nonprobe_jobs), len(probe_group_jobs), int(cfg.get("metric_workers", 16)),
+                "[metric_eval] tag=%s extracted in %.1fs; scoring %d stream groups on %d GPU(s) (float64 exact)...",
+                tag, extract_sec, n_jobs, world_size if device.type == "cuda" else 1,
             )
-            metric_workers = max(1, int(cfg.get("metric_workers", 16)))
-            all_rows = []
-            probe_res = []
-            if metric_workers == 1:
-                for job in nonprobe_jobs:
-                    all_rows.extend(_score_nonprobe_job(job))
-                for job in probe_group_jobs:
-                    probe_res.extend(_score_fast_probes_group_cpu(job))
-            else:
-                mp_ctx = multiprocessing.get_context("spawn")
-                with ProcessPoolExecutor(
-                    max_workers=min(metric_workers, max(len(nonprobe_jobs) + len(probe_group_jobs), 1)),
-                    mp_context=mp_ctx,
-                    initializer=_init_metric_worker,
-                ) as ex:
-                    fut_np = ex.map(_score_nonprobe_job, nonprobe_jobs)
-                    fut_pr = ex.map(_score_fast_probes_group_cpu, probe_group_jobs)
-                    for part in fut_np:
-                        all_rows.extend(part)
-                    for part in fut_pr:
-                        probe_res.extend(part)
-
-            row_map = {(r["stream"], r["task_id"]): r for r in all_rows}
-            for stream_name, tid, vals, sec in probe_res:
-                r = row_map.get((stream_name, tid))
-                if r is not None:
-                    r.update(vals)
-                    r["score_seconds"] = float(r.get("score_seconds", 0.0)) + sec
-
-            # Exact GPU L2 linear_probe across all (dataset, stream, task) on rank 0 (~100x faster than CPU).
-            ds_dfs = {ds_name: pd.read_csv(sampled_csvs[ds_name], dtype=str, low_memory=False).fillna("") for ds_name in feats_by_ds}
-            for ds_name, streams in feats_by_ds.items():
-                df_ds = ds_dfs[ds_name]
-                for stream_name, mat in streams.items():
-                    valid = np.isfinite(mat).all(axis=1)
-                    if valid.sum() < 5:
-                        continue
-                    fold_ids = _build_fold_ids(df_ds, valid, ds_name, seed)
-                    for task in by_dataset[ds_name]:
-                        t_lp = time.perf_counter()
-                        tid = task["task_id"].strip()
-                        y, active = _extract_labels(df_ds, task)
-                        active = active & valid
-                        try:
-                            lp_val = _gpu_linear_probe_5fold(mat, y, active, fold_ids, task["task_type"].strip(), device)
-                        except Exception:
-                            lp_val = float("nan")
-                        r = row_map.get((stream_name, tid))
-                        if r is not None:
-                            r["linear_probe"] = lp_val
-                            r["score_seconds"] = float(r.get("score_seconds", 0.0)) + (time.perf_counter() - t_lp)
-            if device.type == "cuda":
-                torch.cuda.empty_cache()
-
+        all_rows = _score_gpu_distributed(feats_by_ds, sampled_csvs, by_dataset, seed, tag, device, rank, world_size)
+        if rank == 0:
             score_sec = time.perf_counter() - t_score_start
             total_sec = time.perf_counter() - t_total_start
+            summary_rows = _finalize_metric_outputs(
+                all_rows, feats_by_ds, out_dir, tag, modality, sample_fraction,
+                extract_sec, score_sec, total_sec, step_num,
+            )
+    else:
+        # Legacy CPU fallback: file-based sync marker avoids NCCL barrier timeout during long CPU scoring.
+        eval_dir = Path(out_dir) / "metric_eval"
+        done_marker = eval_dir / f".sync_{tag}.done"
+        if rank == 0:
+            eval_dir.mkdir(parents=True, exist_ok=True)
+            if done_marker.exists():
+                done_marker.unlink()
+        if world_size > 1 and dist.is_available() and dist.is_initialized():
+            dist.barrier()
 
-            task_df = pd.DataFrame(all_rows)
-            task_csv = eval_dir / f"{tag}_tasks.csv"
-            tmp_task = task_csv.with_suffix(f".tmp.{os.getpid()}.csv")
-            task_df.to_csv(tmp_task, index=False)
-            os.replace(tmp_task, task_csv)
-
-            n_clips = int(sum(int(np.isfinite(next(iter(s.values()))).all(axis=1).sum()) for s in feats_by_ds.values() if s))
-            if len(task_df) > 0:
-                summary_rows = _summarize_task_df(task_df, tag, modality, sample_fraction, n_clips, extract_sec, score_sec, total_sec)
-            else:
-                LOGGER.warning("[metric_eval] tag=%s produced zero valid task rows", tag)
-                summary_rows = []
-            for srow in summary_rows:
+        if rank == 0:
+            marker_status = "err\n"
+            try:
+                t_score_start = time.perf_counter()
+                n_jobs = sum(len(s) for s in feats_by_ds.values())
                 LOGGER.info(
-                    "[metric_eval] tag=%s stream=%s clips=%d tasks=%d extract=%.1fs score=%.1fs | "
-                    "rankme=%.2f cls_f1(lin/ridge/knn)=%.3f/%.3f/%.3f reg_mae(lin/ridge/knn)=%.3f/%.3f/%.3f hscore=%.3f cka=%.4f",
-                    tag, srow["stream"], n_clips, srow["n_tasks"], extract_sec, score_sec,
-                    srow["rankme_task_mean"], srow["linear_cls_f1"], srow["ridge_cls_f1"], srow["knn_cls_f1"],
-                    srow["linear_reg_mae"], srow["ridge_reg_mae"], srow["knn_reg_mae"],
-                    srow["hscore_task_mean"], srow["label_cka_task_mean"],
+                    "[metric_eval] tag=%s extracted in %.1fs; scoring %d non-probe + %d grouped CPU probe jobs + GPU linear_probe (workers=%d)...",
+                    tag, extract_sec, n_jobs, n_jobs, int(cfg.get("metric_workers", 16)),
                 )
-
-            if summary_rows:
-                summary_csv = eval_dir / "summary.csv"
-                sum_df = pd.DataFrame(summary_rows)
-                if summary_csv.is_file():
-                    old = pd.read_csv(summary_csv)
-                    sum_df = pd.concat([old, sum_df], ignore_index=True)
-                    sum_df = sum_df.drop_duplicates(subset=["tag", "stream"], keep="last")
-                tmp_sum = summary_csv.with_suffix(f".tmp.{os.getpid()}.csv")
-                sum_df.to_csv(tmp_sum, index=False)
-                os.replace(tmp_sum, summary_csv)
-
-                resolved_step = _parse_step_num(tag) if step_num is None else int(step_num)
-                _write_down_metric_files(Path(out_dir) / "logs", resolved_step, summary_rows)
-            marker_status = "ok\n"
-        finally:
-            tmp_marker = done_marker.with_name(f".{done_marker.name}.tmp.{os.getpid()}")
-            tmp_marker.write_text(marker_status, encoding="utf-8")
-            os.replace(tmp_marker, done_marker)
-    elif world_size > 1 and dist.is_available() and dist.is_initialized():
-        while not done_marker.exists():
-            time.sleep(0.5)
-        if done_marker.read_text(encoding="utf-8").strip() != "ok":
-            raise RuntimeError(f"metric_eval failed on rank 0 (tag={tag})")
+                all_rows = _score_cpu_rank0(feats_by_ds, sampled_csvs, by_dataset, seed, tag, cfg, device)
+                score_sec = time.perf_counter() - t_score_start
+                total_sec = time.perf_counter() - t_total_start
+                summary_rows = _finalize_metric_outputs(
+                    all_rows, feats_by_ds, out_dir, tag, modality, sample_fraction,
+                    extract_sec, score_sec, total_sec, step_num,
+                )
+                marker_status = "ok\n"
+            finally:
+                tmp_marker = done_marker.with_name(f".{done_marker.name}.tmp.{os.getpid()}")
+                tmp_marker.write_text(marker_status, encoding="utf-8")
+                os.replace(tmp_marker, done_marker)
+        elif world_size > 1 and dist.is_available() and dist.is_initialized():
+            while not done_marker.exists():
+                time.sleep(0.5)
+            if done_marker.read_text(encoding="utf-8").strip() != "ok":
+                raise RuntimeError(f"metric_eval failed on rank 0 (tag={tag})")
+        if world_size > 1 and dist.is_available() and dist.is_initialized():
+            dist.barrier()
+            if rank == 0 and done_marker.exists():
+                done_marker.unlink()
 
     if world_size > 1 and dist.is_available() and dist.is_initialized():
         dist.barrier()
-        if rank == 0 and done_marker.exists():
-            done_marker.unlink()
     return {"extract_seconds": extract_sec, "summary": summary_rows} if rank == 0 else None
 
 
@@ -1299,6 +1328,7 @@ def _cli():
     p.add_argument("--num-workers", type=int, default=None)
     p.add_argument("--metric-workers", type=int, default=None)
     p.add_argument("--no-unimodal", action="store_true")
+    p.add_argument("--score-backend", default=None, choices=("auto", "gpu", "cpu"))
     p.add_argument("--device", default="cuda:0")
     args = p.parse_args()
 
@@ -1326,6 +1356,8 @@ def _cli():
         eval_cfg["metric_workers"] = args.metric_workers
     if args.no_unimodal:
         eval_cfg["include_unimodal"] = False
+    if args.score_backend is not None:
+        eval_cfg["score_backend"] = args.score_backend
 
     t0 = time.perf_counter()
     model = _load_ckpt_model(args.modality, args.ckpt, eval_cfg, device)

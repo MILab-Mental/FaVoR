@@ -70,7 +70,7 @@ def _extract_features(va, loader, device, max_batches=40, drop_mode=None, check_
             vm = out['valid_masks']['video']
             am = out['valid_masks']['audio']
             both = vm & am
-            if both.any():
+            if both.any() and hasattr(va.fusion_adapters[mode], 'sync_proj') and out.get('av_sync') is not None:
                 sync_real.append(float(out['av_sync'][both].mean().cpu()))
                 # Mismatched batch roll on unimodal bypass
                 vp = va.fusion_adapters[mode].sync_proj(out['unimodal_bypass']['v_seq']).float()

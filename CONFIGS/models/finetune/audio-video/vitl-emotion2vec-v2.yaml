@@ -71,6 +71,7 @@ model:
       use_dynamic_delta: true
       use_spatial_prior: true
       use_vad_bias: true
+      coord_scale: 10.0
     feature:
       depth: 4
       nhead: 12
