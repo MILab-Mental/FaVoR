@@ -57,7 +57,11 @@ def run_ranks(command,gpus,test):
 
 
 def matrix(configs,args):
-    if args.gpus!=2:
+    allow_rescale = any(
+        item.replace(' ', '').lower() in ('allow_world_size_rescale=true', 'allow_world_size_rescale=1')
+        for item in (args.set or ())
+    )
+    if args.gpus!=2 and not (allow_rescale and args.gpus>=2):
         raise ValueError('The comparison protocol uses two GPUs; pass --gpus 2')
     if args.resume or args.evaluate or args.checkpoint or args.smoke:
         raise ValueError('Matrix mode uses --test for file-free checks; use a single experiment for resume/evaluate')

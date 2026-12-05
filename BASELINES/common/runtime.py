@@ -274,6 +274,22 @@ def save_checkpoint(filename, model, optimizer, scheduler, scaler, loader, cfg, 
     distributed.barrier()
 
 
+def resume_data_compatible(saved_cfg, cfg, saved_world, current_world):
+    if saved_cfg.get('data') == cfg.get('data'):
+        return True
+    if not cfg.get('allow_world_size_rescale'):
+        return False
+    saved_data = dict(saved_cfg.get('data') or {})
+    cur_data = dict(cfg.get('data') or {})
+    saved_bs = int(saved_data.pop('batch_size', 0))
+    cur_bs = int(cur_data.pop('batch_size', 0))
+    if saved_data != cur_data or saved_bs <= 0 or cur_bs <= 0:
+        return False
+    saved_acc = int((saved_cfg.get('optimization') or {}).get('gradient_accumulation', 1))
+    cur_acc = int((cfg.get('optimization') or {}).get('gradient_accumulation', 1))
+    return saved_bs * saved_world * saved_acc == cur_bs * current_world * cur_acc
+
+
 def restore(filename, model, optimizer, scheduler, scaler, loader, cfg, validation_loader=None):
     from BASELINES.common import distributed
     state = filename if isinstance(filename,dict) else load_file(filename)
@@ -282,10 +298,13 @@ def restore(filename, model, optimizer, scheduler, scaler, loader, cfg, validati
     if not required.issubset(state):
         raise ValueError(f'Full resume requires an unfinished resumable checkpoint; missing state: {sorted(required-set(state))}')
     saved = state['config']
+    saved_world = len(state['rank_states']) if state.get('rank_states') else 1
     # An epoch boundary is the resume boundary. Changing optimizer/data/model/budget
     # would no longer be a continuation of the same experiment.
     for key in ('model', 'data', 'optimization', 'seed', 'stage', 'route', 'precision',
                 'max_batches', 'selection_metric'):
+        if key == 'data' and resume_data_compatible(saved, cfg, saved_world, distributed.world_size()):
+            continue
         if saved.get(key) != cfg.get(key):
             raise ValueError(f'Resume configuration differs in {key}')
     if saved.get('data_audit', {}).get('manifests') != cfg.get('data_audit', {}).get('manifests'):
@@ -301,17 +320,30 @@ def restore(filename, model, optimizer, scheduler, scaler, loader, cfg, validati
     optimizer.load_state_dict(state['optimizer'])
     scheduler.load_state_dict(state['scheduler'])
     scaler.load_state_dict(state['scaler'])
+    world_rescaled = False
     if state.get('rank_states'):
         if len(state['rank_states'])!=distributed.world_size():
-            raise ValueError('Full resume requires the original distributed world size')
-        state.update(state['rank_states'][distributed.rank()])
-    random.setstate(state['rng']['python'])
-    np.random.set_state(state['rng']['numpy'])
-    torch.set_rng_state(state['rng']['torch'])
-    if state['rng']['cuda']:
-        if state['rng'].get('cuda_local_only'):torch.cuda.set_rng_state(state['rng']['cuda'][0])
-        else:torch.cuda.set_rng_state_all(state['rng']['cuda'])
-    loader.generator.set_state(state['loader_rng'])
+            if not cfg.get('allow_world_size_rescale'):
+                raise ValueError('Full resume requires the original distributed world size')
+            world_rescaled = True
+        else:
+            state.update(state['rank_states'][distributed.rank()])
+    if world_rescaled:
+        rank_seed = int(cfg.get('seed', 42)) + int(state.get('epoch', 0)) * 1000 + distributed.rank()
+        random.seed(rank_seed)
+        np.random.seed(rank_seed % (2**32))
+        torch.manual_seed(rank_seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed(rank_seed)
+        loader.generator.manual_seed(rank_seed)
+    else:
+        random.setstate(state['rng']['python'])
+        np.random.set_state(state['rng']['numpy'])
+        torch.set_rng_state(state['rng']['torch'])
+        if state['rng']['cuda']:
+            if state['rng'].get('cuda_local_only'):torch.cuda.set_rng_state(state['rng']['cuda'][0])
+            else:torch.cuda.set_rng_state_all(state['rng']['cuda'])
+        loader.generator.set_state(state['loader_rng'])
     if validation_loader is not None and 'validation_loader_rng' in state:
         validation_loader.generator.set_state(state['validation_loader_rng'])
     elif validation_loader is not None and int(cfg['data'].get('num_workers', 0)) and cfg['data'].get('sentence_eval_stride') == -1:

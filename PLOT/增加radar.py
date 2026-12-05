@@ -771,6 +771,12 @@ def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None
     if refresh_results or not result_csv.exists():
         test_cells = baseline_run_cells(root, task_catalog, baselines, csv_tasks)
         merge_override_csv(results_root / '对比模型结果pro6000.csv', baselines, csv_tasks, test_cells)
+        pro6000_root = root.parent / 'baselinespro6000'
+        if pro6000_root.is_dir():
+            for key, task_cells in baseline_run_cells(pro6000_root, task_catalog, baselines, csv_tasks).items():
+                for task, cell in task_cells.items():
+                    if cell not in (BASELINE_UNSTARTED, BASELINE_INCOMPLETE):
+                        test_cells.setdefault(key, {})[task] = cell
         export_baseline_csv(results_root, task_catalog, models, test_cells | favor_cells)
     metrics = read_baseline_csv(result_csv, task_catalog, models, favor_cells=favor_cells)
     if audio33_output is not None:

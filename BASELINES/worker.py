@@ -56,8 +56,12 @@ def pretrain(base,test):
     args=empty_args()
     last=path(cfg['output'])/'latest.pt'
     if not test and last.exists():
+        from BASELINES.common.runtime import resume_data_compatible
         saved=load_file(last)
+        saved_world=len(saved['rank_states']) if saved.get('rank_states') else 1
         for key in ('model','data','optimization','seed','precision'):
+            if key=='data' and resume_data_compatible(saved['config'],cfg,saved_world,distributed.world_size()):
+                continue
             if saved['config'].get(key)!=cfg.get(key):raise ValueError('Existing pretraining run differs in '+key+': '+str(last))
         args.resume=str(last)
         if saved['epoch']>=int(cfg['optimization']['epochs']):
