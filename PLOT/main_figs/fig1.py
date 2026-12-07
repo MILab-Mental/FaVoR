@@ -14,8 +14,8 @@ POLAR_CMAP = LinearSegmentedColormap.from_list(
 DOM_COLOR = {"General": "#5C9EC4", "Emotion": "#72C27B", "Mental health": "#E77A77"}
 RING_PALETTE = ["#B8BCE0", "#F6C971", "#F2A766", "#DF6B72", "#34B368",
                 "#A6D86E", "#7B4F9E", "#6CC5B0", "#959BA5"]
-SANKEY_COL = {"AV Emotion": "#7EB0C7", "Mental Core": "#EC968F", "Audio-only": "#F9D17A"}
-SANKEY_NODE = {"AV Emotion": "#BBD4E0", "Mental Core": "#F5C4C0", "Audio-only": "#FCE4AE"}
+SANKEY_COL = {"AV Public": "#7EB0C7", "Mental Core": "#EC968F", "Audio-only": "#F9D17A"}
+SANKEY_NODE = {"AV Public": "#BBD4E0", "Mental Core": "#F5C4C0", "Audio-only": "#FCE4AE"}
 SHORT_SRC = {"Private Clinical": "Clinical", "ESD-Chinese": "ESD-ZH", "EmotionTalk": "EmoTalk",
              "MER242526": "MER24+", "MAGICDATA": "MagicData", "Androids-Corpus": "Androids"}
 
@@ -251,13 +251,15 @@ def benchmark_sankey_records():
                 task_cat = "Open-set / multi-label"
             elif meta["task_type"] == "regression":
                 task_cat = "Valence / arousal" if "IEMOCAP" in tid else "Intensity regression"
+            elif "intensity" in tid:
+                task_cat = "Intensity cls."
             else:
                 task_cat = "Emotion classification"
-            group = "Audio-only" if meta["modalities"] == "a" else "AV Emotion"
+            group = "Audio-only" if meta["modalities"] == "a" else "AV Public"
         else:
             domain = "Public mental"
             task_cat = "Mental reg." if meta["task_type"] == "regression" else "Mental cls."
-            group = "Audio-only" if meta["modalities"] == "a" else "AV Emotion"
+            group = "Audio-only" if meta["modalities"] == "a" else "AV Public"
         out.append((ds, task_cat, domain, group))
     return out
 
@@ -269,12 +271,16 @@ def draw_panel_f(cv):
     y_top, y_bot = 1975, 2635
     total = len(records)
 
-    grp_order = ["AV Emotion", "Mental Core", "Audio-only"]
+    grp_order = ["Mental Core", "AV Public", "Audio-only"]
+    dom_order = ["Clinical", "Emotion", "Public mental"]
     nodes = []
     for c in range(4):
         counts = Counter(r[c] for r in records)
         dom_grp = {k: Counter(r[3] for r in records if r[c] == k).most_common(1)[0][0] for k in counts}
-        ordered = sorted(counts.keys(), key=lambda k: (grp_order.index(dom_grp[k]), -counts[k], k))
+        if c == 2:
+            ordered = [k for k in dom_order if k in counts]
+        else:
+            ordered = sorted(counts.keys(), key=lambda k: (grp_order.index(dom_grp[k]), -counts[k], k))
         gap = 3.0 if len(ordered) > 12 else (7.0 if len(ordered) > 5 else 12.0)
         avail = (y_bot - y_top) - gap * (len(ordered) - 1)
         y = y_top

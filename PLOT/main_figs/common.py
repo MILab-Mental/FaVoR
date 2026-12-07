@@ -148,9 +148,13 @@ class Canvas:
         self.text((x0 + x1) / 2, (y0 + y1) / 2, text, color=GRAY["ph_text"],
                   fontsize=FS["label"], style="italic", linespacing=1.3)
 
-    def save(self, name: str, png: bool = True):
+    def save(self, name: str, png: bool = True, svg: bool = True):
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         self.fig.savefig(OUT_DIR / f"{name}.pdf")
+        if svg and name.endswith("_full"):
+            elem_dir = OUT_DIR / "元素"
+            elem_dir.mkdir(parents=True, exist_ok=True)
+            self.fig.savefig(elem_dir / f"{name}.svg")
         if png:
             (CACHE / "preview").mkdir(parents=True, exist_ok=True)
             self.fig.savefig(CACHE / "preview" / f"{name}.png", dpi=200)
@@ -217,18 +221,27 @@ def _split_csv(task: str) -> Path:
 
 
 def test_sizes() -> dict[str, int]:
-    """Number of test samples (split == 1) per task, read from the split CSVs."""
+    """Number of evaluation units (sessions for clinical _LV.csv, clips for _SV.csv) per task."""
     def compute():
         import pandas as pd
+        from datasets.common.instances import sentence_identity
         out = {}
         for csv_path in sorted({_split_csv(t) for t in TASKS}):
             df = pd.read_csv(csv_path, encoding="utf-8-sig")
+            is_lv = csv_path.stem.endswith("_LV")
+            path_col = "video_path" if "video_path" in df.columns else "audio_path"
             for t, meta in TASKS.items():
                 if _split_csv(t) == csv_path:
                     col = f"{meta['label_column']}_split"
-                    out[t] = int((df[col] == 1).sum()) if col in df else 0
+                    if col not in df:
+                        out[t] = 0
+                    elif is_lv:
+                        sub = df.loc[df[col] == 1, path_col].dropna()
+                        out[t] = len({sentence_identity(str(p))[0] for p in sub})
+                    else:
+                        out[t] = int((df[col] == 1).sum())
         return out
-    return _cached("test_sizes", compute)
+    return _cached("test_sizes_v2", compute)
 
 
 DOMAIN = {"1": "General", "2": "Emotion", "3": "Mental health"}
@@ -321,17 +334,23 @@ def darken(hex_color: str, factor: float = 0.72) -> tuple[float, float, float]:
 
 
 def bar_values(ax, x, models, vals, lo, hi, fmt="{:.2f}", width=0.84, size=None,
-               ec="auto", lw=0.45, palette=None):
+               ec="auto", lw=0.45, palette=None, yerr=None):
     """Bars starting at the axis bottom with bold vertical values at the base.
 
     NaN values leave an empty slot. ec='auto' uses a matching darker-hue outline (MARS style).
+    Optional yerr: (2, len(models)) array of [lower_err, upper_err] for 95% CI whiskers.
     """
     pal = COLOR if palette is None else palette
-    for xi, m, v in zip(x, models, vals):
+    for idx, (xi, m, v) in enumerate(zip(x, models, vals)):
         if not np.isfinite(v):
             continue
         edge = darken(pal[m], 0.72) if ec == "auto" else ec
         ax.bar(xi, v - lo, width, bottom=lo, color=pal[m], lw=lw if edge else 0, ec=edge, zorder=2)
+        if yerr is not None:
+            el, eh = float(yerr[0][idx]), float(yerr[1][idx])
+            if np.isfinite(el) and np.isfinite(eh) and (el > 0 or eh > 0):
+                ax.errorbar(xi, v, yerr=[[el], [eh]], fmt="none", ecolor=GRAY["err"],
+                            elinewidth=0.5, capsize=1.2, capthick=0.5, zorder=4)
         ax.text(xi, lo + (hi - lo) * 0.022, fmt.format(v), rotation=90, ha="center", va="bottom",
                 fontsize=size or FS["value"], weight="bold", color="black", zorder=3)
 
@@ -344,13 +363,201 @@ def style_yaxis(ax, lo, hi, step, spines=("top", "right")):
         ax.spines[s].set_visible(False)
 
 
-def bars(ax, models, vals, fmt="{:.2f}", ylim=None, **kw):
+def bars(ax, models, vals, fmt="{:.2f}", ylim=None, yerr=None, **kw):
     """One task per axes (reference Fig. 2e)."""
     vals = np.asarray(vals, float)
-    lo, hi, step = ylim or nice_ylim(vals, n=7, pad=0.22, below=0.95)
-    bar_values(ax, range(len(models)), models, vals, lo, hi, fmt, **kw)
+    if ylim is not None:
+        lo, hi, step = ylim
+    else:
+        top_ref = vals + np.nan_to_num(yerr[1], nan=0.0) if yerr is not None else vals
+        lo, hi, step = nice_ylim(np.concatenate([vals, top_ref]), n=7, pad=0.25, below=0.95)
+    bar_values(ax, range(len(models)), models, vals, lo, hi, fmt, yerr=yerr, **kw)
     ax.set(xlim=(-0.7, len(models) - 0.3), xticks=[])
     style_yaxis(ax, lo, hi, step)
+    return lo, hi, step
+
+
+# ----------------------------------------------------------------------------- Bootstrap CI, P-values & ROC helpers
+BOOTSTRAP_JSON = ROOT / "OUTPUT/figs/主表/results_bootstrap.json"
+_FIG_TO_TABLE_KEY = {
+    "AudioMAE": "audiomae",
+    "WavLM": "wavlm",
+    "Whisper": "whisper",
+    "Emotion2Vec": "emotion2vec",
+    "WavJEPA (Domain Adaption)": "wavjepa_da",
+    "DINOv3": "dinov3",
+    "VideoMAE": "videomae",
+    "MAE-DFER": "mae_dfer",
+    "V-JEPA 2": "vjepa2",
+    "AV-HuBERT": "avhubert",
+    "AVSiam": "avsiam",
+    "CAV-MAE Scale++": "cavmae",
+    "CAV-MAE Scale++ (Domain Adaption)": "cavmae_da",
+    "FaVoR (V)": "favor_v",
+    "FaVoR (A)": "favor_a",
+    "FaVoR (VA)": "favor_va",
+}
+
+
+@lru_cache(maxsize=1)
+def bootstrap_results() -> dict:
+    if not BOOTSTRAP_JSON.is_file():
+        return {}
+    return json.loads(BOOTSTRAP_JSON.read_text(encoding="utf-8"))
+
+
+def boot_metric(model: str, task: str, metric_key: str, scale: float = 100.0):
+    """Return (point, ci_lo, ci_hi, p_value) scaled by `scale`, or NaNs if unavailable."""
+    t_data = bootstrap_results().get(task, {})
+    m_key = _FIG_TO_TABLE_KEY.get(model)
+    entry = t_data.get(m_key, {}) if m_key else {}
+    md = entry.get("metrics", {}).get(metric_key)
+    if not md:
+        return np.nan, np.nan, np.nan, np.nan
+    pt = float(md.get("point", np.nan)) * scale
+    lo = float(md.get("ci_lo", np.nan)) * scale
+    hi = float(md.get("ci_hi", np.nan)) * scale
+    pv = float(md.get("p_value", np.nan)) if md.get("p_value") is not None else np.nan
+    return pt, lo, hi, pv
+
+
+def boot_yerr(models, task: str, metric_key: str, scale: float = 100.0):
+    """Return (2, len(models)) array of [lower_err, upper_err] for errorbar()."""
+    lo_e, hi_e = [], []
+    for m in models:
+        pt, lo, hi, _ = boot_metric(m, task, metric_key, scale=scale)
+        lo_e.append(max(0.0, pt - lo) if np.isfinite(pt) and np.isfinite(lo) else np.nan)
+        hi_e.append(max(0.0, hi - pt) if np.isfinite(pt) and np.isfinite(hi) else np.nan)
+    return np.array([lo_e, hi_e], dtype=float)
+
+
+def p_label(p_val: float) -> str | None:
+    if not np.isfinite(p_val) or p_val >= 0.05:
+        return None
+    if p_val < 0.001:
+        return "$P$ < 0.001"
+    if p_val < 0.01:
+        return "$P$ < 0.01"
+    return "$P$ < 0.05"
+
+
+def sig_bracket(ax, x1: float, x2: float, y: float, dy: float, p_val: float, fontsize: float = 4.6):
+    """Draw a MARS-style dashed-leg significance bracket if p_val < 0.05."""
+    lbl = p_label(p_val)
+    if not lbl:
+        return
+    ax.plot([x1, x1, x2, x2], [y - dy, y, y, y - dy], color="#333333", lw=0.55, zorder=5)
+    ax.text((x1 + x2) / 2, y + dy * 0.25, lbl, ha="center", va="bottom",
+            fontsize=fontsize, color="#1A1A1A", zorder=6)
+
+
+def draw_scatter_panel(ax, models, task_scores: dict[str, list[float]], title: str, ylabel: str,
+                       palette=None, alias=None, p_val: float = np.nan, compact: bool = False,
+                       ylim: tuple[float, float, float] | None = None):
+    """MARS Fig. 2c-style per-task scatter distribution with mean bar, SD whisker & P bracket."""
+    pal = COLOR if palette is None else palette
+    all_pts = [v for m in models for v in task_scores.get(m, []) if np.isfinite(v)]
+    if not all_pts:
+        return
+    lo, hi, step = ylim if ylim is not None else nice_ylim(all_pts, n=6 if compact else 7, pad=0.24, below=0.15)
+    rng = np.random.default_rng(11)
+    means, tops = [], []
+    dot_s = 7.5 if compact else 11.0
+    val_fs = 3.55 if compact else 4.2
+    xt_fs = 4.1 if compact else 4.7
+    for i, m in enumerate(models):
+        ys = np.asarray([v for v in task_scores.get(m, []) if np.isfinite(v)], float)
+        if i > 0:
+            ax.axvline(i - 0.5, color="#CCCCCC", ls=(0, (2.5, 2.5)), lw=0.45, zorder=1)
+        if len(ys) == 0:
+            means.append(np.nan)
+            tops.append(lo)
+            continue
+        jitter = rng.uniform(-0.16, 0.16, size=len(ys))
+        ax.scatter(np.full_like(ys, i) + jitter, ys, s=dot_s, color=pal[m],
+                   edgecolors=darken(pal[m], 0.78), linewidths=0.28, alpha=0.88, zorder=3)
+        mu = float(np.mean(ys))
+        se = float(np.std(ys, ddof=1) / np.sqrt(len(ys))) if len(ys) > 1 else 0.0
+        ax.plot([i - 0.28, i + 0.28], [mu, mu], color="#1A1A1A", lw=0.90, zorder=5)
+        ax.errorbar(i, mu, yerr=se, fmt="none", ecolor="#1A1A1A", elinewidth=0.60,
+                    capsize=1.5, capthick=0.60, zorder=4)
+        top_y = max(mu + se, float(np.max(ys)))
+        ax.text(i, mu + se + (hi - lo) * 0.025, f"{mu:.1f}" if compact else f"{mu:.2f}",
+                rotation=90, ha="center", va="bottom",
+                fontsize=val_fs, weight="bold", color="#1A1A1A", zorder=6)
+        means.append(mu)
+        tops.append(top_y)
+
+    # Bracket from best baseline (excluding FaVoR family) to FaVoR (VA)
+    base_idx = [i for i, m in enumerate(models) if not m.startswith("FaVoR") and np.isfinite(means[i])]
+    if base_idx and np.isfinite(p_val) and p_val < 0.05:
+        best_b = max(base_idx, key=lambda i: means[i])
+        fav_i = len(models) - 1
+        by = hi - (hi - lo) * 0.08
+        sig_bracket(ax, best_b, fav_i, by, (hi - lo) * 0.022, p_val, fontsize=4.3 if compact else 4.8)
+
+    ax.set(xlim=(-0.6, len(models) - 0.4))
+    ax.set_xticks(range(len(models)))
+    ax.set_xticklabels([short(m, alias) for m in models], rotation=90, ha="center", fontsize=xt_fs)
+    ax.tick_params(axis="x", length=0, pad=2.0)
+    ax.tick_params(axis="y", labelsize=4.8 if compact else 5.2)
+    style_yaxis(ax, lo, hi, step, spines=())
+    ax.set_title(title, fontsize=5.45 if compact else 6.0, pad=4, weight="bold" if compact else "normal")
+    ax.set_ylabel(ylabel, fontsize=5.1 if compact else 5.6, labelpad=2.5)
+
+
+def draw_roc_panel(ax, task: str, models, palette=None, alias=None):
+    """MARS Fig. 3e-style binary ROC panel with real curves and AUC [95% CI] legend."""
+    from PLOT.main_table.metrics import load_predictions
+    from PLOT.main_table.specs import MODEL_BY_KEY, TASK_BY_NAME, resolve_prediction
+
+    pal = COLOR if palette is None else palette
+    t_spec = TASK_BY_NAME.get(task)
+    ax.plot([0, 1], [0, 1], color="#999999", ls=(0, (3, 3)), lw=0.6, zorder=1)
+
+    legend_handles, legend_labels = [], []
+    for m in models:
+        m_key = _FIG_TO_TABLE_KEY.get(m)
+        if not m_key or t_spec is None:
+            continue
+        res = resolve_prediction(MODEL_BY_KEY[m_key], t_spec)
+        if res is None:
+            continue
+        arr = load_predictions(res, t_spec.task_type)
+        if arr.y_prob is None or arr.num_classes < 2:
+            continue
+        y_bin = (arr.y_true == 1).astype(np.int8)
+        scores = arr.y_prob[:, 1]
+        pos = float(y_bin.sum())
+        neg = len(y_bin) - pos
+        if pos <= 0 or neg <= 0:
+            continue
+        order = np.argsort(-scores, kind="mergesort")
+        y_s = y_bin[order]
+        tps = np.concatenate(([0.0], np.cumsum(y_s, dtype=np.float64)))
+        fps = np.concatenate(([0.0], np.arange(1, len(y_s) + 1, dtype=np.float64) - np.cumsum(y_s, dtype=np.float64)))
+        tpr, fpr = tps / pos, fps / neg
+        is_fav = (m == FAVOR)
+        lw = 1.45 if is_fav else 0.65
+        alpha = 1.0 if is_fav else 0.78
+        z = 10 if is_fav else 3
+        (line,) = ax.plot(fpr, tpr, color=pal[m], lw=lw, alpha=alpha, zorder=z)
+        pt, lo, hi, _ = boot_metric(m, task, "auc_ovr_macro", scale=1.0)
+        lbl = f"{short(m, alias)} (AUC={pt:.3f}, 95% CI: {lo:.3f}–{hi:.3f})"
+        legend_handles.append(line)
+        legend_labels.append(lbl)
+
+    ax.set(xlim=(-0.01, 1.01), ylim=(-0.01, 1.01))
+    ax.set_xticks(np.arange(0, 1.01, 0.2))
+    ax.set_yticks(np.arange(0, 1.01, 0.2))
+    ax.tick_params(labelsize=5.0)
+    ax.set_xlabel("False positive rate", fontsize=5.6, labelpad=2.5)
+    ax.set_ylabel("True positive rate", fontsize=5.6, labelpad=2.5)
+    # Compact in-plot legend showing top 6 baselines + FaVoR family (clean, never overlaps curve!)
+    if legend_handles:
+        ax.legend(legend_handles, legend_labels, loc="lower right", fontsize=3.45,
+                  handlelength=1.1, handletextpad=0.35, labelspacing=0.18,
+                  frameon=True, facecolor="white", framealpha=0.88, edgecolor="none")
 
 
 def _tickfmt(step):

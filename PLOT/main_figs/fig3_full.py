@@ -1,14 +1,144 @@
 """Fig. 3 (Full) - 5 Emotion + 3 Clinical Outcomes (16 models, unified Y-axis), 3x6 t-SNE & Clinical ROC."""
+import json
+from pathlib import Path
+
 import numpy as np
-from matplotlib.patches import Rectangle
+from matplotlib.patches import Circle, Rectangle
 
 import common as C
+import schematics as S
 
 PANEL_B = [("CREMA-D", "CREMA-D-emotion"), ("EmotionTalk", "EmotionTalk-emotion"),
            ("MER2023", "MER2023-emotion"), ("RAVDESS", "RAVDESS-emotion"),
            ("IEMOCAP", "IEMOCAP-emotion")]
 PANEL_C = [("RESULT Total", "RESULT-total"), ("RESULT Depr.", "RESULT-Depression"),
            ("RESULT Anx.", "RESULT-Anxiety")]
+
+TSNE_TASK = "RESULT-total"
+TSNE_CLASS_STYLE = {
+    0: ("Clinical Negative", "#4595AD"),
+    1: ("Clinical Positive", "#DF5951"),
+}
+
+_MODEL_TO_FEAT_PATH = {
+    "AudioMAE": "OUTPUT/baselines/finetune/audiomae-base/direct/mental/{task}/features.npy",
+    "WavLM": "OUTPUT/baselines/finetune/wavlm-large/direct/mental/{task}/features.npy",
+    "Whisper": "OUTPUT/baselines/finetune/whisper-large-v3/direct/mental/{task}/features.npy",
+    "Emotion2Vec": "OUTPUT/baselines/finetune/emotion2vec-plus-large/direct/mental/{task}/features.npy",
+    "WavJEPA (Domain Adaption)": "OUTPUT/baselines/finetune/wavjepa-base/continued-pretrained/mental/{task}/features.npy",
+    "DINOv3": "OUTPUT/baselines/finetune/dinov3-vit-large-patch16/direct/mental/{task}/features.npy",
+    "VideoMAE": "OUTPUT/baselines/finetune/videomae-vit-large-patch16/direct/mental/{task}/features.npy",
+    "MAE-DFER": "OUTPUT/baselines/finetune/mae-dfer-lgi-former/direct/mental/{task}/features.npy",
+    "V-JEPA 2": "OUTPUT/baselines/finetune/vjepa2-vit-large/direct/mental/{task}/features.npy",
+    "AV-HuBERT": "OUTPUT/baselines/finetune/av-hubert-large/direct/mental/{task}/features.npy",
+    "AVSiam": "OUTPUT/baselines/finetune/avsiam-base-plus/direct/mental/{task}/features.npy",
+    "CAV-MAE Scale++": "OUTPUT/baselines/finetune/cav-mae-scale-plus-plus/direct/mental/{task}/features.npy",
+    "CAV-MAE Scale++ (Domain Adaption)": "OUTPUT/baselines/finetune/cav-mae-scale-plus-plus/continued-pretrained/mental/{task}/features.npy",
+    "FaVoR (V)": "OUTPUT/favors/finetune_v/mental/{task}/instance-sentences8/features.npy",
+    "FaVoR (A)": "OUTPUT/favors/finetune_a/mental/{task}/jepa-2to6s-instance8-attention/features.npy",
+    "FaVoR (VA)": "OUTPUT/favors/p2_eval/v2_30k/{task}/features.npy",
+}
+
+
+def _load_or_compute_tsne(models, task: str) -> dict[str, dict]:
+    """Compute & cache 2D t-SNE + silhouette score for every model whose features.npy exists."""
+    from sklearn.manifold import TSNE
+    from sklearn.metrics import silhouette_score
+
+    cache_path = C.CACHE / f"tsne_{task}.json"
+    cache = json.loads(cache_path.read_text()) if cache_path.exists() else {}
+    dirty = False
+
+    for m in models:
+        tmpl = _MODEL_TO_FEAT_PATH.get(m)
+        if not tmpl:
+            continue
+        fpath = C.ROOT / tmpl.format(task=task)
+        if not fpath.is_file():
+            continue
+        mtime = fpath.stat().st_mtime_ns
+        if m in cache and cache[m].get("mtime") == mtime:
+            continue
+        payload = np.load(fpath, allow_pickle=True).item()
+        X = np.asarray(payload["features"], dtype=np.float32)
+        y = np.asarray(payload["labels"], dtype=int).reshape(-1)
+        # L2-normalize features before t-SNE for consistent angular geometry across backbones
+        norms = np.linalg.norm(X, axis=1, keepdims=True)
+        X_norm = X / np.clip(norms, 1e-8, None)
+        emb = TSNE(n_components=2, perplexity=min(30, max(5, len(X) // 10)),
+                   init="pca", learning_rate="auto", random_state=42).fit_transform(X_norm)
+        sil = float(silhouette_score(emb, y)) if len(np.unique(y)) > 1 else float("nan")
+        cache[m] = dict(
+            mtime=mtime,
+            x=np.round(emb[:, 0], 3).tolist(),
+            y=np.round(emb[:, 1], 3).tolist(),
+            labels=y.tolist(),
+            sil=round(sil, 3),
+            n=int(len(y)),
+        )
+        dirty = True
+
+    if dirty:
+        C.CACHE.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps(cache))
+    return cache
+
+
+def draw_panel_d_tsne(cv):
+    """3 x 6 clinical t-SNE grid (real embeddings for available models, clean pending slots otherwise)."""
+    tsne_data = _load_or_compute_tsne(C.MODELS_FULL, TSNE_TASK)
+    col_w, gap_x = 312, 22
+    row_h, gap_y = 192, 44
+    n_ref = next((v["n"] for v in tsne_data.values()), 393)
+
+    for i, m in enumerate(C.MODELS_FULL):
+        r, c = divmod(i, 6)
+        x0 = 56 + c * (col_w + gap_x)
+        y0 = 1072 + r * (row_h + gap_y)
+        cv.text(x0 + col_w / 2, y0 - 14, C.short(m, C.FULL_ALIAS), fontsize=5.5,
+                weight="bold" if m.startswith("FaVoR") else "normal")
+        entry = tsne_data.get(m)
+        if entry is None:
+            cv.placeholder(x0, y0, x0 + col_w, y0 + row_h, "Clinical t-SNE\n(checkpoint pending)", r=4)
+            continue
+        ax = cv.ax(x0, y0, x0 + col_w, y0 + row_h)
+        xs = np.asarray(entry["x"], dtype=float)
+        ys = np.asarray(entry["y"], dtype=float)
+        lbls = np.asarray(entry["labels"], dtype=int)
+        for cls_id in (0, 1):
+            mask = lbls == cls_id
+            _, col = TSNE_CLASS_STYLE[cls_id]
+            ax.scatter(xs[mask], ys[mask], s=4.8, c=col, alpha=0.78, edgecolors="none", rasterized=True, zorder=2 + cls_id)
+        pad_x = max(1e-3, (xs.max() - xs.min()) * 0.08)
+        pad_y = max(1e-3, (ys.max() - ys.min()) * 0.10)
+        ax.set(xlim=(xs.min() - pad_x, xs.max() + pad_x), ylim=(ys.min() - pad_y, ys.max() + pad_y))
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for sp in ax.spines.values():
+            sp.set_edgecolor("#CCCCCC")
+            sp.set_linewidth(0.55)
+        ax.set_facecolor("#FCFCFD")
+        ax.text(0.97, 0.94, f"Sil={entry['sil']:.2f}", transform=ax.transAxes,
+                ha="right", va="top", fontsize=4.3, color="#333333",
+                bbox=dict(boxstyle="round,pad=0.14", fc="white", ec="none", alpha=0.80))
+
+    # Bottom-right 2-column legend card
+    lx0, ly0 = 56 + 4 * (col_w + gap_x), 1072 + 2 * (row_h + gap_y)
+    lx1, ly1 = lx0 + 2 * col_w + gap_x, ly0 + row_h
+    cv.rounded(lx0, ly0, lx1, ly1, fc="#FAFBFD", ec="#CCCCCC", r=10, lw=0.65, z=-2)
+    cx_l = (lx0 + lx1) / 2
+    cv.text(cx_l, ly0 + 36, f"Clinical Embedding t-SNE — RESULT Total (n = {n_ref} sessions)",
+            fontsize=5.6, weight="bold", color="#1A1A1A")
+    cv.text(cx_l, ly0 + 68, "Session-level penultimate features (L2-normalized, PCA-init t-SNE)",
+            fontsize=4.6, color="#555555")
+    # Class swatches
+    for idx, (cls_id, (lbl, col)) in enumerate(TSNE_CLASS_STYLE.items()):
+        sx = lx0 + 115 + idx * 275
+        sy = ly0 + 116
+        cv.px.add_patch(Circle((sx, sy), 9.5, fc=col, ec="white", lw=0.8, zorder=3))
+        cv.text(sx + 18, sy, lbl, ha="left", fontsize=5.3, weight="bold", color="#222222")
+    cv.text(cx_l, ly0 + 162, "Sil = Silhouette separation index (higher = cleaner clinical clustering)",
+            fontsize=4.5, color="#555555", style="italic")
 
 
 def grouped_bars(cv, rect, hdr_y, tasks, ylim, ylabel=True):
@@ -25,8 +155,18 @@ def grouped_bars(cv, rect, hdr_y, tasks, ylim, ylabel=True):
     for g, (label, task) in enumerate(tasks):
         xs = g * stride + np.arange(n_m)
         vals = [C.value(m, task, C.ACC) for m in C.MODELS_FULL]
+        yerr = C.boot_yerr(C.MODELS_FULL, task, "accuracy", scale=100.0)
         C.bar_values(ax, xs, C.MODELS_FULL, vals, lo, hi, fmt="{:.2f}", width=1.0,
-                     size=3.2, ec="auto", lw=0.35, palette=C.FULL_COLOR)
+                     size=3.2, ec="auto", lw=0.35, palette=C.FULL_COLOR, yerr=yerr)
+        base_idx = [i for i, m in enumerate(C.MODELS_FULL) if not m.startswith("FaVoR") and np.isfinite(vals[i])]
+        if base_idx:
+            best_i = max(base_idx, key=lambda i: vals[i])
+            _, _, _, pv = C.boot_metric(C.MODELS_FULL[best_i], task, "accuracy", scale=100.0)
+            if np.isfinite(pv) and pv < 0.05:
+                top_b = vals[best_i] + (yerr[1][best_i] if np.isfinite(yerr[1][best_i]) else 0)
+                top_f = vals[-1] + (yerr[1][-1] if np.isfinite(yerr[1][-1]) else 0)
+                by = min(hi - (hi - lo) * 0.08, max(top_b, top_f) + (hi - lo) * 0.04)
+                C.sig_bracket(ax, xs[best_i], xs[-1], by, (hi - lo) * 0.022, pv, fontsize=4.3)
         centers.append(xs.mean())
         if g > 0:
             ax.axvline(g * stride - 0.5 - gap / 2, color="#888888", ls=(0, (3, 3)), lw=0.6, zorder=1)
@@ -49,43 +189,34 @@ def grouped_bars(cv, rect, hdr_y, tasks, ylim, ylabel=True):
 
 
 def main():
-    # Slightly taller canvas (2064 x 2920) to fit 2x8 legend + 3x6 t-SNE grid + 3 clinical ROC curves
-    cv = C.Canvas(2064, 2920, width_mm=180)
-    for ch, x, y in [("a", 2, 4), ("b", 2, 520), ("c", 1272, 520), ("d", 2, 1335), ("e", 2, 2230)]:
+    # Compact single-page aspect (2064 x 2495, H/W = 1.21) so full width fits 1 A4 page with caption
+    cv = C.Canvas(2064, 2495, width_mm=180)
+    for ch, x, y in [("a", 2, 4), ("b", 2, 365), ("c", 1272, 365), ("d", 2, 1025), ("e", 2, 1808)]:
         cv.label(ch, x, y)
 
-    # a: multimodal fusion schematic placeholder
-    cv.placeholder(180, 18, 1880, 495, "Audio-visual fusion & clinical screening head\n(schematic placeholder)", r=14)
+    # a: clean Audio-Visual Fusion & Task Heads schematic
+    S.draw_fig3_panel_a(cv)
 
-    # b (5 emotion) & c (3 clinical outcomes): UNIFIED 40-95% step-5 Y-axis across both panels!
-    grouped_bars(cv, (98, 592, 1245, 1120), 546, PANEL_B, (40, 95, 5), ylabel=True)
-    grouped_bars(cv, (1358, 592, 2050, 1120), 546, PANEL_C, (40, 95, 5), ylabel=True)
+    # b (5 emotion) & c (3 clinical outcomes): UNIFIED 40-100% step-10 Y-axis across both panels!
+    grouped_bars(cv, (98, 432, 1245, 868), 390, PANEL_B, (40, 100, 10), ylabel=True)
+    grouped_bars(cv, (1358, 432, 2050, 868), 390, PANEL_C, (40, 100, 10), ylabel=True)
 
     # 2 x 8 shared legend spanning full width
-    C.centered_legend(cv, 1045, 1236, C.MODELS_FULL, [8, 8], hollow=False, size=5.25, dy=40,
+    C.centered_legend(cv, 1045, 954, C.MODELS_FULL, [8, 8], hollow=False, size=5.2, dy=34,
                       handlelength=1.05, handleheight=1.05, columnspacing=1.25, handletextpad=0.38,
                       palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
 
-    # d: 3 x 6 t-SNE grid (16 models + 2-column clinical severity legend placeholder)
-    col_w, gap_x = 312, 22
-    row_h, gap_y = 224, 54
-    for i, m in enumerate(C.MODELS_FULL):
-        r, c = divmod(i, 6)
-        x0 = 56 + c * (col_w + gap_x)
-        y0 = 1396 + r * (row_h + gap_y)
-        cv.text(x0 + col_w / 2, y0 - 16, C.short(m, C.FULL_ALIAS), fontsize=5.6)
-        cv.placeholder(x0, y0, x0 + col_w, y0 + row_h, "Clinical t-SNE\n(pending)", r=4)
-    lx0, ly0 = 56 + 4 * (col_w + gap_x), 1396 + 2 * (row_h + gap_y)
-    cv.placeholder(lx0, ly0, lx0 + 2 * col_w + gap_x, ly0 + row_h,
-                   "Clinical severity class legend\n(MINI / RESULT stages — pending)", r=4)
+    # d: 3 x 6 REAL clinical t-SNE grid (13 baselines plotted + 3 FaVoR slots auto-filled once best.pt arrives)
+    draw_panel_d_tsne(cv)
 
-    # e: 3 clinical binary screening ROC placeholders
-    roc_boxes = [(101, 2266, 650, 2796, "RESULT Depression"),
-                 (807, 2266, 1357, 2796, "RESULT Anxiety"),
-                 (1494, 2266, 2043, 2796, "DSM Suicidal Ideation")]
-    for x0, y0, x1, y1, title in roc_boxes:
-        cv.placeholder(x0, y0, x1, y1, f"{title}\n(ROC & AUC 95% CI pending)", r=8)
-        cv.text((x0 + x1) / 2, y1 + 42, f"{title} (Clinical)", fontsize=6.0)
+    # e: 3 REAL clinical binary screening ROC curves with AUC [95% CI] legends (MARS Fig. 3e style)
+    roc_boxes = [(108, 1842, 650, 2368, "RESULT-Depression", "RESULT Depression (Clinical)"),
+                 (814, 1842, 1357, 2368, "RESULT-Anxiety", "RESULT Anxiety (Clinical)"),
+                 (1501, 1842, 2043, 2368, "DSM-SuicidalIdeation", "DSM Suicidal Ideation (Clinical)")]
+    for x0, y0, x1, y1, task_id, title in roc_boxes:
+        ax_r = cv.ax(x0, y0, x1, y1)
+        C.draw_roc_panel(ax_r, task_id, C.MODELS_FULL, palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
+        cv.text((x0 + x1) / 2, y1 + 88, title, fontsize=6.0)
 
     cv.save("fig3_full")
 

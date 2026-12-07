@@ -616,22 +616,6 @@ def write_baseline_csv(path, tasks, values, task_catalog):
             temporary.unlink(missing_ok=True)
 
 
-def merge_override_csv(path, models, tasks, cells):
-    """Overlay completed results from an external CSV (e.g. pro6000) onto local cells."""
-    if not path.is_file():
-        return
-    labels = {baseline_series_label(*key, modality): key for key, modality in models.items()}
-    with path.open(encoding='utf-8-sig', newline='') as handle:
-        for row in csv.DictReader(handle):
-            key = labels.get((row.get('model') or '').strip())
-            if key is None:
-                continue
-            for task in tasks:
-                cleaned = remove_bold((row.get(task) or '').strip())
-                if cleaned and cleaned not in (BASELINE_UNSTARTED, BASELINE_INCOMPLETE):
-                    cells.setdefault(key, {})[task] = cleaned
-
-
 def export_baseline_csv(root, task_catalog, models, cells):
     tasks = baseline_csv_tasks(task_catalog)
     values = [[baseline_series_label(*key, modality),
@@ -770,13 +754,6 @@ def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None
     result_csv = results_root / RESULT_CSV_NAME
     if refresh_results or not result_csv.exists():
         test_cells = baseline_run_cells(root, task_catalog, baselines, csv_tasks)
-        merge_override_csv(results_root / '对比模型结果pro6000.csv', baselines, csv_tasks, test_cells)
-        pro6000_root = root.parent / 'baselinespro6000'
-        if pro6000_root.is_dir():
-            for key, task_cells in baseline_run_cells(pro6000_root, task_catalog, baselines, csv_tasks).items():
-                for task, cell in task_cells.items():
-                    if cell not in (BASELINE_UNSTARTED, BASELINE_INCOMPLETE):
-                        test_cells.setdefault(key, {})[task] = cell
         export_baseline_csv(results_root, task_catalog, models, test_cells | favor_cells)
     metrics = read_baseline_csv(result_csv, task_catalog, models, favor_cells=favor_cells)
     if audio33_output is not None:
