@@ -21,6 +21,7 @@ from matplotlib import font_manager
 from matplotlib.colors import LinearSegmentedColormap, to_hex, to_rgb
 from matplotlib.legend_handler import HandlerPatch
 from matplotlib.patches import FancyBboxPatch, Rectangle
+import matplotlib.patheffects as patheffects
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -267,7 +268,7 @@ def setup() -> None:
         "xtick.color": GRAY["tick"], "ytick.color": GRAY["tick"],
         "legend.frameon": False, "legend.fontsize": FS["legend"],
         "pdf.fonttype": 42, "svg.fonttype": "none", "savefig.dpi": 300,
-        "hatch.linewidth": 0.42,
+        "hatch.linewidth": 0.38,
         "mathtext.fontset": "custom", "mathtext.rm": "Rubik", "mathtext.it": "Rubik:italic",
         "mathtext.cal": "Rubik",
     })
@@ -527,11 +528,10 @@ def bar_values(ax, x, models, vals, lo, hi, fmt="{:.2f}", width=0.84, size=None,
         edge = darken(pal[m], 0.72) if ec == "auto" else ec
         h_pat = MODALITY_HATCH.get(MODEL_MODALITY.get(m, "AV"), "") if hatch_by_modality else ""
         if h_pat:
-            # 3-layer vector bar: solid fill -> subtle matching-hue hatch -> crisp outline
+            # 3-layer vector bar: solid fill -> crisp black hatch -> outline
             ax.bar(xi, v - lo, width, bottom=lo, color=pal[m], lw=0, ec="none", zorder=2)
-            hatch_col = darken(pal[m], 0.50)
-            ax.bar(xi, v - lo, width, bottom=lo, fc="none", ec=hatch_col, hatch=h_pat,
-                   lw=0.0, alpha=0.48, zorder=2.2)
+            ax.bar(xi, v - lo, width, bottom=lo, fc="none", ec="#1A1A1A", hatch=h_pat,
+                   lw=0.0, alpha=0.75, zorder=2.2)
             if edge:
                 ax.bar(xi, v - lo, width, bottom=lo, fc="none", ec=edge, lw=lw, zorder=2.5)
         else:
@@ -541,8 +541,10 @@ def bar_values(ax, x, models, vals, lo, hi, fmt="{:.2f}", width=0.84, size=None,
             if np.isfinite(el) and np.isfinite(eh) and (el > 0 or eh > 0):
                 ax.errorbar(xi, v, yerr=[[el], [eh]], fmt="none", ecolor=GRAY["err"],
                             elinewidth=0.5, capsize=1.2, capthick=0.5, zorder=4)
-        ax.text(xi, lo + (hi - lo) * 0.022, fmt.format(v), rotation=90, ha="center", va="bottom",
-                fontsize=size or FS["value"], weight="bold", color="black", zorder=3.5)
+        txt = ax.text(xi, lo + (hi - lo) * 0.022, fmt.format(v), rotation=90, ha="center", va="bottom",
+                      fontsize=size or FS["value"], weight="bold", color="black", zorder=3.5)
+        if h_pat:
+            txt.set_path_effects([patheffects.withStroke(linewidth=0.85, foreground=pal[m])])
 
 
 def style_yaxis(ax, lo, hi, step, spines=("top", "right")):
