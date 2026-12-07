@@ -273,7 +273,7 @@ def _plot_upset_top12(fig: plt.Figure, gs_slot, df: pd.DataFrame) -> None:
                 active_y.append(yi)
                 ax_mat.scatter([xi], [yi], s=18, color=INK, zorder=4)
             else:
-                ax_mat.scatter([xi], [yi], s=11, color="#DCDFE4", zorder=3)
+                ax_mat.scatter([xi], [yi], s=11, color="#DCDCDC", zorder=3)
         if len(active_y) > 1:
             ax_mat.plot([xi, xi], [min(active_y), max(active_y)], color=INK, linewidth=0.95, zorder=3)
 

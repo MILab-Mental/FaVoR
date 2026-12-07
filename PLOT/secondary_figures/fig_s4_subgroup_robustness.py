@@ -85,7 +85,7 @@ def _plot_subgroup_forest(ax, n_boot: int = 1000) -> None:
     specs = [
         ("Overall dis.", pred_ov, UNI["coral_deep"], UNI["rose"], "o", +0.21),
         ("SCL-90 glob.", pred_scl, UNI["aqua_deep"], UNI["aqua"], "s", 0.0),
-        ("Clin. depr.", pred_dep, UNI["lavender_deep"], UNI["lavender"], "^", -0.21),
+        ("Clin. depr.", pred_dep, UNI["peach_deep"], UNI["peach"], "^", -0.21),
     ]
 
     sub_names = [name for name, _ in _subgroup_masks(pred_ov)]
@@ -166,7 +166,7 @@ def _plot_within_site_dumbbell(ax) -> None:
     for split_after in (3, 6):
         ax.axhline(y[split_after] - 0.5, color="#D4D4D4", linewidth=0.48, linestyle=(0, (3, 3)), zorder=1)
     for yi, r in zip(y, rdf.itertuples()):
-        ax.plot([r.outpatient, r.overall], [yi, yi], color="#C8CDD5", linewidth=1.1, zorder=2)
+        ax.plot([r.outpatient, r.overall], [yi, yi], color="#C8C8C8", linewidth=1.1, zorder=2)
         ax.text(r.overall + 0.014, yi, f"{r.overall:.2f}", va="center", ha="left", fontsize=FS["annot"], color=UNI["coral_deep"])
         ax.text(r.outpatient - 0.014, yi, f"{r.outpatient:.2f}", va="center", ha="right", fontsize=FS["annot"], color=UNI["sage_deep"])
 
@@ -239,7 +239,7 @@ def _plot_temporal_stability(ax) -> None:
     y25 = np.asarray(y25)
     y = np.arange(len(labels))[::-1]
     for yi, a, b in zip(y, y24, y25):
-        ax.plot([a, b], [yi, yi], color="#C8CDD5", linewidth=1.05, zorder=2)
+        ax.plot([a, b], [yi, yi], color="#C8C8C8", linewidth=1.05, zorder=2)
     ax.scatter(y24, y, color=UNI["aqua"], edgecolor=UNI["aqua_deep"], linewidth=0.75, s=24, zorder=4, label="2024")
     ax.scatter(y25, y, color=UNI["peach"], edgecolor=UNI["peach_deep"], linewidth=0.75, marker="s", s=21, zorder=4, label="2025")
 

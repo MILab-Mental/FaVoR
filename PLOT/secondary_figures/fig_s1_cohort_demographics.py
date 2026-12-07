@@ -179,21 +179,21 @@ def _plot_sociodemographics_4col(fig: plt.Figure, gs_slot, df: pd.DataFrame) -> 
         (
             "education",
             ["Middle school or below", "High school / College", "Bachelor or above"],
-            [UNI["peach"], UNI["butter"], UNI["aqua_mid"]],
+            [UNI["rose"], UNI["peach"], UNI["aqua"]],
             ["≤Mid.", "HS/Col.", "Bach.+"],
             "Education (%)",
         ),
         (
             "marriage",
             ["Single", "Married / Cohabiting", "Divorced / Other"],
-            [UNI["aqua"], UNI["sage"], UNI["lavender"]],
+            [UNI["aqua"], UNI["sage"], UNI["peach"]],
             ["Single", "Married", "Div./Oth."],
             "Marital status (%)",
         ),
         (
             "residence",
             ["Rural", "Town", "Urban"],
-            [UNI["sage"], UNI["lime"], UNI["aqua_mid"]],
+            [UNI["peach"], UNI["sage"], UNI["aqua"]],
             ["Rural", "Town", "Urban"],
             "Residence (%)",
         ),
@@ -207,7 +207,7 @@ def _plot_sociodemographics_4col(fig: plt.Figure, gs_slot, df: pd.DataFrame) -> 
             yi = y[row_i]
             s = df.loc[df["source"] == src, col_name].dropna()
             if len(s) == 0:
-                ax.barh(yi, 100.0, height=0.62, color="#F3F4F6", edgecolor="#CCCCCC", linewidth=0.40, zorder=2)
+                ax.barh(yi, 100.0, height=0.62, color="#F2F2F2", edgecolor="#CCCCCC", linewidth=0.40, zorder=2)
                 ax.text(50, yi, "Not collected", ha="center", va="center", fontsize=FS["annot"], color=MUTED)
                 continue
             left = 0.0

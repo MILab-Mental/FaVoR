@@ -186,7 +186,7 @@ def _plot_clinician_vs_selfreport(ax, df: pd.DataFrame) -> None:
     x = np.arange(len(rdf))
     w = 0.20
     metrics = [
-        ("kappa", "κ", UNI["lavender"]),
+        ("kappa", "κ", UNI["peach"]),
         ("sensitivity", "Sens", UNI["rose"]),
         ("specificity", "Spec", UNI["aqua"]),
         ("npv", "NPV", UNI["sage"]),

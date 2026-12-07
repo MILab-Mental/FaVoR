@@ -235,8 +235,8 @@ def _plot_error_severity_brackets(fig: plt.Figure, gs_slot) -> None:
     )
 
     order = ["TN", "FP", "FN", "TP"]
-    fills = {"TN": UNI["aqua"], "FP": UNI["peach"], "FN": UNI["lavender"], "TP": UNI["rose"]}
-    deeps = {"TN": UNI["aqua_deep"], "FP": UNI["peach_deep"], "FN": UNI["lavender_deep"], "TP": UNI["coral_deep"]}
+    fills = {"TN": UNI["aqua"], "FP": UNI["peach"], "FN": UNI["sage"], "TP": UNI["rose"]}
+    deeps = {"TN": UNI["aqua_deep"], "FP": UNI["peach_deep"], "FN": UNI["sage_deep"], "TP": UNI["coral_deep"]}
 
     metrics = [
         ("scl90_total", "SCL-90 total (90–450)", "Error profile: SCL-90", 80, 495, 160.0, 395, 438, 10),

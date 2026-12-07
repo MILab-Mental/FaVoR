@@ -18,23 +18,23 @@ LOCAL_MAT = C.ROOT / "OUTPUT/figs/本地素材/素材"
 DEMO_NPZ = C.ROOT / "OUTPUT/interpretability/open_demo_assets.npz"
 FACE68_JSON = C.ROOT / "OUTPUT/interpretability/mean_face68_patch7.json"
 
-# Unified Fig. 1b pastel spectrum imported directly from common.py (zero mismatched hues)
+# Unified 4-primary master palette imported directly from common.py (zero external hues)
 U = C.UNI
 PAL = dict(
-    peach="#F4D3CE",        # Soft coral-rose trapezoid (V-A Adapter / FaVoR hub)
-    blue_t="#CBEAEA",       # Soft aqua-teal trapezoid (FaVoR-V)
-    amber_t="#FBE8C8",      # Soft peach-butter trapezoid (FaVoR-A)
-    lav_t="#ECE2F2",        # Soft lavender trapezoid (Predictor / MIL)
-    sage_t="#DDF0D8",       # Soft mint-sage box (FACS prior)
+    peach=C.tint(C.C3, 0.48),    # Soft Coral-Rose trapezoid (V-A Adapter / FaVoR hub)
+    blue_t=C.tint(C.C0, 0.48),   # Soft Teal trapezoid (FaVoR-V)
+    amber_t=C.tint(C.C2, 0.44),  # Soft Apricot trapezoid (FaVoR-A)
+    lav_t=C.tint(C.grad4(0.16), 0.48),  # Soft Teal-Sage trapezoid (Predictor / MIL)
+    sage_t=C.tint(C.C1, 0.42),   # Soft Sage box (FACS prior)
     zone_blue=U["zone_aqua"],
     zone_cream=U["zone_cream"],
     zone_rose=U["zone_rose"],
-    coral=U["coral_deep"],  # Signature deep rose-coral accent (#C85C58)
-    steel=U["aqua_deep"],   # Deep aqua-teal accent (#4A939A)
-    sky=U["aqua_mid"],      # Mid aqua-teal (#72B9BD)
-    orange=U["peach_deep"], # Warm peach-ochre accent (#BF834E)
-    sage=U["sage_deep"],    # Deep sage-mint accent (#588E56)
-    orchid=U["lavender_deep"],  # Deep lavender accent (#8A6B9E)
+    coral=U["coral_deep"],       # Signature deep Coral-Rose accent
+    steel=U["aqua_deep"],        # Deep Teal accent
+    sky=U["aqua_mid"],           # Primary Teal
+    orange=U["peach_deep"],      # Deep Apricot accent
+    sage=U["sage_deep"],         # Deep Sage accent
+    orchid=U["lavender_deep"],   # Deep Teal-Sage intermediate accent
     ink=U["ink"],
     sub=U["sub"],
     arrow="#555555",
@@ -117,7 +117,7 @@ def _trapezoid_net(ax, x, y, w, h, fc, node_c1=None, node_c2=None,
             for p1 in l1:
                 ax.plot([p0[0], p1[0]], [p0[1], p1[1]], color="#777777", lw=0.36, alpha=0.34, zorder=z + 0.4)
     rad = min(w, h) * 0.044
-    col_seq = [node_c1, "#9BA8B4", node_c2]
+    col_seq = [node_c1, "#A0A0A0", node_c2]
     for li, layer in enumerate(pts):
         for px, py in layer:
             ax.add_patch(Circle((px, py), rad, fc=col_seq[li], ec="white", lw=0.3, alpha=0.86, zorder=z + 0.8))
@@ -154,11 +154,14 @@ def _real_face_stack(ax, x, y, w, h, clip_idx=0, n=3, masked=False, attention=Fa
         q1 = sp[0] / max(float(sp[0].max()), 1e-5)
         q2 = sp[1] / max(float(sp[1].max()), 1e-5)
         q3 = sp[2] / max(float(sp[2].max()), 1e-5)
-        # Soft Fig. 1b blend: Q1 sage (#8BC082), Q2 aqua (#72B9BD), Q3 coral-rose (#D67583)
+        # Unified 4-primary soft blend: Q1 C1-Sage, Q2 C0-Teal, Q3 C3-Rose
+        c_q1 = np.array(C.to_rgb(C.C1), dtype=np.float32)
+        c_q2 = np.array(C.to_rgb(C.C0), dtype=np.float32)
+        c_q3 = np.array(C.to_rgb(C.C3), dtype=np.float32)
+        w_sum = np.maximum(q1 + q2 + q3, 1e-5)
         ov = np.zeros((7, 7, 4), dtype=np.float32)
-        ov[..., 0] = np.clip(q3 * 0.84 + q1 * 0.54 + q2 * 0.45, 0, 1)
-        ov[..., 1] = np.clip(q1 * 0.76 + q2 * 0.73 + q3 * 0.45, 0, 1)
-        ov[..., 2] = np.clip(q2 * 0.75 + q1 * 0.51 + q3 * 0.51, 0, 1)
+        for ch in range(3):
+            ov[..., ch] = np.clip((q1 * c_q1[ch] + q2 * c_q2[ch] + q3 * c_q3[ch]) / w_sum, 0, 1)
         ov[..., 3] = np.clip(np.maximum.reduce([q1, q2, q3]) * 0.62, 0, 0.64)
         ax.imshow(ov, extent=(x, x + fw, y + fh, y), aspect="auto", interpolation="bicubic", zorder=z + n * 0.3 + 0.5)
 
@@ -197,7 +200,7 @@ def _real_wave(ax, x, y, w, h, clip_idx=0, color=None, vad=False, lw=0.65, z=4):
     wv = demo["waves_1000"][clip_idx]
     xs = np.linspace(x, x + w, len(wv))
     ys = y + h / 2 - wv * (h * 0.44)
-    ax.plot([x, x + w], [y + h / 2, y + h / 2], color="#D4D8DE", lw=0.35, zorder=z - 1)
+    ax.plot([x, x + w], [y + h / 2, y + h / 2], color="#D8D8D8", lw=0.35, zorder=z - 1)
     if vad:
         vd = demo["vad_160"][clip_idx]
         vx = np.linspace(x, x + w, len(vd))
@@ -210,12 +213,12 @@ def _token_bar(ax, x, y, w, h, n_seg, fc, ec="#333333", masked=(), lw=0.45, hori
     if horizontal:
         sw = w / n_seg
         for i in range(n_seg):
-            c = "#9FA7B2" if i in masked else fc
+            c = "#A6A6A6" if i in masked else fc
             ax.add_patch(Rectangle((x + i * sw, y), sw, h, fc=c, ec=ec, lw=lw, zorder=z))
     else:
         sh = h / n_seg
         for i in range(n_seg):
-            c = "#9FA7B2" if i in masked else fc
+            c = "#A6A6A6" if i in masked else fc
             ax.add_patch(Rectangle((x, y + i * sh), w, sh, fc=c, ec=ec, lw=lw, zorder=z))
 
 
@@ -249,7 +252,7 @@ def _risk_bars(ax, x, y, w, h, z=3, compact=False):
     for i, (lbl, val, col) in enumerate(items):
         ry = y + i * row_h + (row_h - bh) / 2
         ax.text(bx - 5, ry + bh / 2, lbl, ha="right", va="center", fontsize=4.2 if not compact else 3.6, color="#222222", zorder=z + 1)
-        ax.add_patch(Rectangle((bx, ry), bw, bh, fc="#F2F4F7", ec="none", zorder=z))
+        ax.add_patch(Rectangle((bx, ry), bw, bh, fc="#F2F2F2", ec="none", zorder=z))
         ax.add_patch(Rectangle((bx, ry), bw * val, bh, fc=col, ec="#333333", lw=0.4, zorder=z + 1))
 
 
@@ -268,8 +271,8 @@ def _embed_png(ax, png_path: Path, x0: float, y0: float, x1: float, y1: float, z
 # ----------------------------------------------------------------------------- Fig. 1a & 1d
 def draw_fig1_panel_a(cv):
     """Fig. 1a: Clinical Acquisition + 29 Open Corpora (real RAVDESS faces & specs) -> FaVoR -> Downstream Tasks."""
-    cv.gradient_rounded(18, 18, 885, 675, U["zone_aqua"], U["lavender_tint"], ec="#D4D9DC", r=26, lw=0.55, ls=(0, (4, 3)), z=-4)
-    cv.gradient_rounded(1210, 18, 1879, 675, U["rose_tint"], U["peach_tint"], ec="#DFD0CF", r=26, lw=0.55, ls=(0, (4, 3)), z=-4)
+    cv.gradient_rounded(18, 18, 885, 675, U["zone_aqua"], U["sage_tint"], ec="#D8D8D8", r=26, lw=0.55, ls=(0, (4, 3)), z=-4)
+    cv.gradient_rounded(1210, 18, 1879, 675, U["peach_tint"], U["rose_tint"], ec="#D8D8D8", r=26, lw=0.55, ls=(0, (4, 3)), z=-4)
 
     cv.text(452, 42, "Private Clinical Data Acquisition (N = 1,208)", fontsize=5.9, weight="bold", color=PAL["ink"], zorder=2)
     steps = [
@@ -278,7 +281,7 @@ def draw_fig1_panel_a(cv):
         (616, 866, LOCAL_MAT / "面诊v3.png", "DSM-5 Diagnosis"),
     ]
     for i, (sx0, sx1, img_p, lbl) in enumerate(steps):
-        cv.rounded(sx0, 62, sx1, 278, fc="white", ec="#DFE2E4", r=12, lw=0.55, z=0)
+        cv.rounded(sx0, 62, sx1, 278, fc="white", ec="#DDDDDD", r=12, lw=0.55, z=0)
         _embed_png(cv.px, img_p, sx0 + 12, 68, sx1 - 12, 244, z=1)
         cv.text((sx0 + sx1) / 2, 261, lbl, fontsize=4.9, color=PAL["ink"], zorder=2)
         if i < 2:
@@ -294,7 +297,7 @@ def draw_fig1_panel_a(cv):
          "PDCH · CMDC\nAndroids · AVEC2014\nMODMA · EATD-Corpus", "mh"),
     ]
     for px0, px1, fc, dk, title, ds_list, kind in pillars:
-        cv.rounded(px0, 326, px1, 656, fc="white", ec="#DDE1E4", r=12, lw=0.6, z=0)
+        cv.rounded(px0, 326, px1, 656, fc="white", ec="#DDDDDD", r=12, lw=0.6, z=0)
         cv.rounded(px0 + 10, 336, px1 - 10, 374, fc=fc, ec="none", r=7, z=1)
         cv.text((px0 + px1) / 2, 355, title, fontsize=4.8, weight="bold", color=dk, zorder=2)
         cx_p = (px0 + px1) / 2
@@ -311,9 +314,9 @@ def draw_fig1_panel_a(cv):
             _risk_bars(cv.px, px0 + 132, 392, 98, 56, z=2, compact=True)
             cv.text(cx_p, 556, ds_list, fontsize=4.55, color=PAL["ink"], linespacing=1.55, zorder=2)
 
-    # Center mosaic (using Fig. 1b pastel stops!) + MARS-style FaVoR circular hub
+    # Center mosaic (sampled strictly from PRIMARY_4 gradient!) + MARS-style FaVoR circular hub
     rng = np.random.default_rng(7)
-    mosaic_cols = [U["aqua"], U["sage"], U["peach"], U["coral"], U["rose"], U["lavender"]]
+    mosaic_cols = C.sample_grad4(6, pastel=0.20)
     for col_i, x in enumerate(range(898, 1012, 34)):
         for y in range(130 + col_i * 22, 560 - col_i * 22, 42):
             if rng.random() < 0.65 - col_i * 0.05:
@@ -329,27 +332,27 @@ def draw_fig1_panel_a(cv):
 
     # Right 2x2 Downstream Tasks
     cv.text(1544, 46, "Downstream Tasks", fontsize=6.0, weight="bold", color=PAL["ink"], zorder=2)
-    cv.rounded(1232, 76, 1532, 356, fc="white", ec="#E0D5D5", r=14, lw=0.65, z=0)
+    cv.rounded(1232, 76, 1532, 356, fc="white", ec="#DDDDDD", r=14, lw=0.65, z=0)
     cv.text(1382, 106, "Affective Categories", fontsize=5.4, color=PAL["ink"], zorder=2)
     _circumplex_plot(cv.px, 1382, 232, 198, 170, z=2, compact=False)
 
-    cv.rounded(1556, 76, 1856, 356, fc="white", ec="#E0D5D5", r=14, lw=0.65, z=0)
+    cv.rounded(1556, 76, 1856, 356, fc="white", ec="#DDDDDD", r=14, lw=0.65, z=0)
     cv.text(1706, 106, "Affective Intensity", fontsize=5.4, color=PAL["ink"], zorder=2)
     for k, (lbl, frac, col) in enumerate([("Valence", 0.78, U["rose_mid"]), ("Arousal", 0.56, U["peach_mid"]), ("Dominance", 0.68, U["aqua_mid"])]):
         by = 166 + k * 56
         cv.text(1656, by, lbl, ha="right", fontsize=4.8, color=PAL["ink"], zorder=2)
-        cv.px.add_patch(Rectangle((1668, by - 11), 162, 22, fc="#F2F4F7", ec="none", zorder=1))
+        cv.px.add_patch(Rectangle((1668, by - 11), 162, 22, fc="#F2F2F2", ec="none", zorder=1))
         cv.px.add_patch(Rectangle((1668, by - 11), 162 * frac, 22, fc=col, ec="#333333", lw=0.4, zorder=2))
 
-    cv.rounded(1232, 380, 1532, 652, fc="white", ec="#E0D5D5", r=14, lw=0.65, z=0)
+    cv.rounded(1232, 380, 1532, 652, fc="white", ec="#DDDDDD", r=14, lw=0.65, z=0)
     cv.text(1382, 410, "Psychiatric Syndromes", fontsize=5.4, color=PAL["ink"], zorder=2)
     for k, (t_lbl, t_fc) in enumerate([("Depression", U["rose_tint"]), ("Anxiety", U["peach_tint"]),
-                                       ("Suicidal Ideation", U["lavender_tint"]), ("Sleep & Somatic", U["sage_tint"])]):
+                                       ("Suicidal Ideation", U["aqua_tint"]), ("Sleep & Somatic", U["sage_tint"])]):
         ty = 450 + k * 46
-        cv.rounded(1270, ty, 1494, ty + 34, fc=t_fc, ec="#D4D8DC", r=6, lw=0.45, z=1)
+        cv.rounded(1270, ty, 1494, ty + 34, fc=t_fc, ec="#D8D8D8", r=6, lw=0.45, z=1)
         cv.text(1382, ty + 17, t_lbl, fontsize=4.75, color=PAL["ink"], zorder=2)
 
-    cv.rounded(1556, 380, 1856, 652, fc="white", ec="#E0D5D5", r=14, lw=0.65, z=0)
+    cv.rounded(1556, 380, 1856, 652, fc="white", ec="#DDDDDD", r=14, lw=0.65, z=0)
     cv.text(1706, 410, "Clinical Risk Screening", fontsize=5.4, color=PAL["ink"], zorder=2)
     _risk_bars(cv.px, 1574, 444, 260, 160, z=2, compact=False)
     cv.text(1706, 624, "Calibrated probability (90% spec. cutoff)", fontsize=4.15, color=PAL["sub"], style="italic", zorder=3)
@@ -515,8 +518,8 @@ def draw_fig5_architecture(cv):
     ax = cv.box(0, 0, 1633, 960)
 
     # Subtle MARS Fig. 5 canvas background zones (top main canvas + bottom rose EMA strip + bottom-right legend)
-    ax.add_patch(Rectangle((0, 0), 1633, 624, fc=PAL["zone_cream"], ec="#E4E4E0", lw=0.5, zorder=0))
-    ax.add_patch(Rectangle((8, 640), 1236, 312, fc=PAL["zone_rose"], ec="#E2D8D8", lw=0.6, zorder=0))
+    ax.add_patch(Rectangle((0, 0), 1633, 624, fc=PAL["zone_cream"], ec="#E0E0E0", lw=0.5, zorder=0))
+    ax.add_patch(Rectangle((8, 640), 1236, 312, fc=PAL["zone_rose"], ec="#E0E0E0", lw=0.6, zorder=0))
     ax.add_patch(Rectangle((1262, 640), 362, 312, fc="#FFFFFF", ec="#DDDDDD", lw=0.6, zorder=0))
 
     # ==================== TOP ROW (3 MARS-style borderless floating supervision zones) ====================
@@ -531,9 +534,9 @@ def draw_fig5_architecture(cv):
     _real_spec(ax, 188, 56, 166, 98, clip_idx=0, vad=True, z=3)
     ax.text(271, 194, "Vocal prosody\n(6-dim STFT & VAD)", ha="center", va="center", fontsize=4.8, color=PAL["ink"], linespacing=1.18, zorder=3)
     # Compact FC heads (exact MARS Fig. 5 vertical grey FC pills!)
-    _rbox(ax, 386, 46, 26, 56, "#DCE0E5", "none", r=5, z=3)
+    _rbox(ax, 386, 46, 26, 56, "#E2E2E2", "none", r=5, z=3)
     ax.text(399, 74, "FC", ha="center", va="center", rotation=90, fontsize=4.6, color=PAL["ink"], zorder=4)
-    _rbox(ax, 386, 122, 26, 56, "#DCE0E5", "none", r=5, z=3)
+    _rbox(ax, 386, 122, 26, 56, "#E2E2E2", "none", r=5, z=3)
     ax.text(399, 150, "FC", ha="center", va="center", rotation=90, fontsize=4.6, color=PAL["ink"], zorder=4)
     _rbox(ax, 426, 56, 74, 36, U["sage"], "#333333", r=3, lw=0.5, z=3)
     ax.text(463, 74, "$f_{\\mathrm{geom}}$", ha="center", va="center", fontsize=5.2, color=PAL["ink"], zorder=4)
@@ -543,11 +546,11 @@ def draw_fig5_architecture(cv):
     _arrow(ax, 386, 62, 166, 48, color=PAL["sage"], lw=1.05, rad=0.14, scale=6.8)
     _arrow(ax, 386, 142, 356, 124, color=PAL["steel"], lw=1.05, scale=6.8)
 
-    # TOP-CENTER: Dual-level SIGReg Gaussian sampling (using exact Fig. 1b spectrum!)
+    # TOP-CENTER: Dual-level SIGReg Gaussian sampling (strictly 7 stops along PRIMARY_4!)
     ax.text(742, 30, "Dual-level SIGReg ($\\mathcal{N}(0, I)$)", ha="center", va="center", fontsize=5.8, color=PAL["ink"], zorder=3)
     gx = np.linspace(586, 898, 220)
-    bell_specs = [(632, U["aqua_deep"]), (668, U["sage_deep"]), (706, U["lime_deep"]), (744, U["peach_deep"]),
-                  (782, U["coral_deep"]), (820, U["rose_deep"]), (856, U["lavender_deep"])]
+    bell_cols = C.sample_grad4(7, dark=0.22)
+    bell_specs = list(zip([632, 668, 706, 744, 782, 820, 856], bell_cols))
     ax.plot([580, 904], [148, 148], color="#888888", lw=0.55, zorder=2)
     for mu, col in bell_specs:
         gy = 148 - 76 * np.exp(-0.5 * ((gx - mu) / 14.0) ** 2)

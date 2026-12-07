@@ -31,14 +31,11 @@ FONT_DIR = MAIN_FIGS_DIR / "fonts"
 FIG_OUT_DIR = ROOT / "OUTPUT/figs/副图"
 TABLE_OUT_DIR = ROOT / "OUTPUT/figs/副表"
 
-# Direct re-export of master Fig. 1b unified palette & colormaps
+# Direct re-export of master 4-primary palette & colormaps from common.py (zero external hues)
 UNI = C.UNI
 CORR_CMAP = C.CORR_CMAP
 ATTN_CMAP = C.ATTN_CMAP
-COV_CMAP = LinearSegmentedColormap.from_list(
-    "favor_fig1b_cov",
-    ["#FAFDFD", "#E4F3F3", "#B9E1E2", "#88C8CB", "#5BA6AB", "#3E7F86"],
-)
+COV_CMAP = C.COV_CMAP
 
 # Recruitment sources ordered from highest clinical acuity -> screening -> control,
 # mapped directly onto the Fig. 1b pastel spectrum (rose -> lavender -> peach -> butter -> sage -> aqua)
@@ -69,45 +66,35 @@ SOURCE_SHORT = {
     "Healthy Control": "HC",
 }
 
-SOURCE_COLORS = {
-    "Outpatient": UNI["rose"],            # #E799A1
-    "Suicide-Risk": UNI["lavender"],      # #DFCEE4
-    "Detoxification": UNI["peach"],       # #FAE5C6
-    "Rehabilitation": "#EFE59A",          # Soft Butter-Lime
-    "Screening": UNI["sage"],             # #B6DCA6
-    "Healthy Control": UNI["aqua"],       # #9CD7D8
-}
+# Strictly 6 evenly spaced stops along PRIMARY_4 (C3 Coral-Rose -> C2 Apricot -> C1 Sage -> C0 Teal)
+_SRC_PASTEL = C.sample_grad4(6, pastel=0.18)[::-1]
+_SRC_DEEP = C.sample_grad4(6, dark=0.26)[::-1]
+SOURCE_COLORS = dict(zip(SOURCE_ORDER, _SRC_PASTEL))
+SOURCE_DEEP = dict(zip(SOURCE_ORDER, _SRC_DEEP))
 
-SOURCE_DEEP = {
-    "Outpatient": UNI["coral_deep"],      # #C85C58
-    "Suicide-Risk": UNI["lavender_deep"], # #8A6B9E
-    "Detoxification": UNI["peach_deep"],  # #BF834E
-    "Rehabilitation": UNI["butter_deep"], # #AD9B42
-    "Screening": UNI["sage_deep"],        # #588E56
-    "Healthy Control": UNI["aqua_deep"],  # #4A939A
-}
-
+# Exact 4 primary anchors for the 4 key models
 MODEL_COLORS = {
-    "favor_va": UNI["coral_deep"],
-    "favor_v": UNI["aqua_deep"],
-    "favor_a": UNI["peach_deep"],
-    "avhubert": UNI["lavender_deep"],
+    "favor_va": UNI["rose_deep"],   # Primary 3 (Coral-Rose)
+    "favor_a": UNI["peach_deep"],   # Primary 2 (Apricot)
+    "avhubert": UNI["sage_deep"],   # Primary 1 (Sage)
+    "favor_v": UNI["aqua_deep"],    # Primary 0 (Teal)
 }
 
 MODEL_FILLS = {
     "favor_va": UNI["rose"],
-    "favor_v": UNI["aqua"],
     "favor_a": UNI["peach"],
-    "avhubert": UNI["lavender"],
+    "avhubert": UNI["sage"],
+    "favor_v": UNI["aqua"],
 }
 
+# 6 clinical task curves sampled strictly along PRIMARY_4 (ordered for high contrast between adjacent lines)
 TASK_COLORS = [
-    UNI["coral_deep"],     # Overall disorder
-    UNI["aqua_deep"],      # SCL-90 global
-    UNI["lavender_deep"],  # MINI / Suicidal
-    UNI["peach_deep"],     # DSM-5 suicidal / Dual depr.
-    UNI["sage_deep"],      # Dual depr. / Clin. depr.
-    UNI["rose_mid"],       # Clin. depr. / Dual anx.
+    C.grad4(1.00, dark=0.22),  # Overall disorder (Deep Rose)
+    C.grad4(0.00, dark=0.24),  # SCL-90 global    (Deep Teal)
+    C.grad4(0.76, dark=0.22),  # MINI / Suicidal  (Deep Apricot-Rose)
+    C.grad4(0.56, dark=0.28),  # DSM-5 suicidal   (Deep Warm Apricot)
+    C.grad4(0.32, dark=0.30),  # Dual depr.       (Deep Sage)
+    C.grad4(0.14, dark=0.26),  # Clin. depr.      (Deep Teal-Sage)
 ]
 
 INK = UNI["ink"]            # #1A1A1A
@@ -116,7 +103,7 @@ TICK_COL = "#333333"
 EDGE_COL = "#333333"
 GRID = "#D8D8D8"
 SPINE = "#222222"
-BAND_BG = UNI["zone_cream"] # #FCFBF6
+BAND_BG = UNI["zone_cream"]
 
 # Print-native 180 mm typography: crisp, dense, strictly >= 5.1 pt (PASSES >= 5.0 pt Nature gate)
 FS = {

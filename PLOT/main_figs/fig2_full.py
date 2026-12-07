@@ -88,28 +88,28 @@ def _draw_panel_b_saliency(cv):
     x_start = 904
     y_top, y_bot = 18, 18 + cell + gap
 
-    # Right dark-slate legend bar (exact MARS Fig. 2b visual signature!)
+    # Right neutral dark-charcoal legend bar (exact MARS Fig. 2b visual signature!)
     lx0, ly0, lx1, ly1 = x_start + 4 * cell + 3 * gap + 12, y_top, 2144, y_bot + cell
     cv.px.add_patch(
-        C.Rectangle((lx0, ly0), lx1 - lx0, ly1 - ly0, fc="#595B5E", ec="none", zorder=1)
+        C.Rectangle((lx0, ly0), lx1 - lx0, ly1 - ly0, fc="#555555", ec="none", zorder=1)
     )
     leg_items = [
-        (C.UNI["sage_mid"], f"Q1 Upper / brow ({reg['Q1']['upper']*100:.0f}%)"),
-        (C.UNI["aqua_mid"], f"Q2 Mid / orbital ({reg['Q2']['center']*100:.0f}%)"),
-        (C.UNI["rose_mid"], f"Q3 Lower / mouth ({reg['Q3']['lower']*100:.0f}%)"),
-        (C.UNI["lavender_mid"], f"Q4 Head posture ({reg['Q4']['border']*100:.0f}%)"),
+        (C.C1, f"Q1 Upper / brow ({reg['Q1']['upper']*100:.0f}%)"),
+        (C.C0, f"Q2 Mid / orbital ({reg['Q2']['center']*100:.0f}%)"),
+        (C.C3, f"Q3 Lower / mouth ({reg['Q3']['lower']*100:.0f}%)"),
+        (C.C2, f"Q4 Head posture ({reg['Q4']['border']*100:.0f}%)"),
     ]
     cv.px.text(lx0 + 18, ly0 + 28, "FaVoR-VA spatial queries", fontsize=4.9, fontweight="bold",
                color="white", ha="left", va="center", zorder=3)
     for k, (col, txt) in enumerate(leg_items):
         ry = ly0 + 70 + k * 48
         cv.px.add_patch(C.Rectangle((lx0 + 18, ry - 11), 22, 22, fc=col, ec="none", zorder=3))
-        cv.px.text(lx0 + 50, ry, txt, fontsize=4.45, color="#F2F4F7", ha="left", va="center", zorder=3)
-    cv.px.plot([lx0 + 18, lx1 - 18], [ly0 + 266, ly0 + 266], color="#888A8E", lw=0.5, zorder=3)
+        cv.px.text(lx0 + 50, ry, txt, fontsize=4.45, color="#F2F2F2", ha="left", va="center", zorder=3)
+    cv.px.plot([lx0 + 18, lx1 - 18], [ly0 + 266, ly0 + 266], color="#888888", lw=0.5, zorder=3)
     cv.px.text(lx0 + 18, ly0 + 292, f"Query overlap: {qc['spatial_query_mean_offdiag_sq']:.3f}",
-               fontsize=4.35, color="#E2E5E9", ha="left", va="center", zorder=3)
+               fontsize=4.35, color="#E5E5E5", ha="left", va="center", zorder=3)
     cv.px.text(lx0 + 18, ly0 + 318, f"Zero-shot FACS r: {qc['face_geom_pred_r_mean']:.2f}",
-               fontsize=4.35, color="#E2E5E9", ha="left", va="center", zorder=3)
+               fontsize=4.35, color="#E5E5E5", ha="left", va="center", zorder=3)
 
     # 4 real RAVDESS clips (Happy, Sad, Angry, Fearful)
     for i in range(4):
@@ -133,11 +133,14 @@ def _draw_panel_b_saliency(cv):
         q1 = sp[0] / max(float(sp[0].max()), 1e-5)
         q2 = sp[1] / max(float(sp[1].max()), 1e-5)
         q3 = sp[2] / max(float(sp[2].max()), 1e-5)
-        # Unified Fig. 1b soft anatomical blend (Q1 sage, Q2 aqua, Q3 coral-rose)
+        # Unified 4-primary soft anatomical blend (Q1 C1-Sage, Q2 C0-Teal, Q3 C3-Rose)
+        c_q1 = np.array(C.to_rgb(C.C1), dtype=np.float32)
+        c_q2 = np.array(C.to_rgb(C.C0), dtype=np.float32)
+        c_q3 = np.array(C.to_rgb(C.C3), dtype=np.float32)
+        w_sum = np.maximum(q1 + q2 + q3, 1e-5)
         ov = np.zeros((7, 7, 4), dtype=np.float32)
-        ov[..., 0] = np.clip(q3 * 0.84 + q1 * 0.54 + q2 * 0.45, 0, 1)
-        ov[..., 1] = np.clip(q1 * 0.76 + q2 * 0.73 + q3 * 0.45, 0, 1)
-        ov[..., 2] = np.clip(q2 * 0.75 + q1 * 0.51 + q3 * 0.51, 0, 1)
+        for ch in range(3):
+            ov[..., ch] = np.clip((q1 * c_q1[ch] + q2 * c_q2[ch] + q3 * c_q3[ch]) / w_sum, 0, 1)
         ov[..., 3] = np.clip(np.maximum.reduce([q1, q2, q3]) * 0.62, 0, 0.64)
         ax_bot.imshow(ov, interpolation="bicubic", extent=(0, 224, 224, 0))
         ax_bot.axis("off")

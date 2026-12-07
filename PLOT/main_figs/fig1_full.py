@@ -15,9 +15,9 @@ SANKEY_NODE = C.SANKEY_NODE
 
 def draw_panel_a_compact(cv):
     """Compact top banner cards (y: 16..675) so full figure fits 1 A4 page at 100% textwidth."""
-    cv.gradient_rounded(18, 18, 774, 675, "#F5DAD9", "#E6E4F5", ec="#D5C8D8",
+    cv.gradient_rounded(18, 18, 774, 675, C.UNI["aqua_tint"], C.UNI["sage_tint"], ec="#D8D8D8",
                         r=32, lw=0.6, ls=(0, (4, 3)), z=-4)
-    cv.gradient_rounded(1258, 18, 1879, 675, "#F6CFCD", "#F4E4E3", ec="#DFC2C0",
+    cv.gradient_rounded(1258, 18, 1879, 675, C.UNI["peach_tint"], C.UNI["rose_tint"], ec="#D8D8D8",
                         r=32, lw=0.6, ls=(0, (4, 3)), z=-4)
     rng = np.random.default_rng(7)
     for col_i, x in enumerate(range(792, 1080, 42)):
@@ -26,11 +26,11 @@ def draw_panel_a_compact(cv):
                 s = float(rng.integers(22, 32))
                 a = max(0.25, 0.82 - col_i * 0.08)
                 cv.px.add_patch(Rectangle((x + rng.integers(-5, 5), y + rng.integers(-5, 5)),
-                                          s, s, fc="#F0C7C2", ec="none", alpha=a, zorder=-3))
-    cv.px.add_patch(Circle((1185, 346), 130, fc="white", ec="#F0D8D6", lw=5.5, zorder=-2))
-    cv.px.add_patch(Circle((1185, 346), 114, fc="#F5E4E3", ec="none", zorder=-1))
+                                          s, s, fc=C.UNI["rose"], ec="none", alpha=a, zorder=-3))
+    cv.px.add_patch(Circle((1185, 346), 130, fc="white", ec=C.UNI["rose"], lw=5.5, zorder=-2))
+    cv.px.add_patch(Circle((1185, 346), 114, fc=C.UNI["rose_tint"], ec="none", zorder=-1))
     cv.text(1185, 346, "FaVoR", fontsize=9.5, weight="bold", color="#2B2B2B", zorder=1)
-    note = dict(color="#7A6D75", style="italic", fontsize=6.8, linespacing=1.4)
+    note = dict(color="#555555", style="italic", fontsize=6.8, linespacing=1.4)
     cv.text(396, 346, "Multimodal face & speech corpus\n(illustration placeholder)", **note)
     cv.text(1570, 346, "Affective & clinical downstream tasks\n(illustration placeholder)", **note)
 
@@ -58,11 +58,11 @@ def draw_panel_b_compact(cv):
     slot_deg = (360.0 - gap_deg * len(groups)) / n_tot
     width = np.radians(slot_deg * 0.86)
 
-    # Exact Fig. 1b spectrum sub-ranges matched to each domain's semantic hue across Fig. 1a/e/f
+    # Sub-ranges strictly along the 4-primary gradient (C0 Teal -> C1 Sage -> C2 Apricot -> C3 Rose)
     dom_cmap_rng = {
-        "General": (0.00, 0.22),        # Aqua -> Mint
-        "Emotion": (0.28, 0.65),        # Soft Lime -> Butter -> Peach
-        "Mental health": (0.72, 1.00),  # Coral -> Dusty Rose -> Lavender
+        "General": (0.00, 0.24),        # Teal -> Teal-Sage
+        "Emotion": (0.32, 0.68),        # Sage -> Apricot
+        "Mental health": (0.76, 1.00),  # Apricot-Rose -> Coral-Rose
     }
     dom_short = {"General": "General (9)", "Emotion": "Emotion (14)", "Mental health": "Mental (7)"}
 
@@ -112,7 +112,7 @@ def draw_panel_c_compact(cv):
     W, H = 383, 282
     U = C.UNI
     ax.add_patch(PathPatch(MplPath([(4, 4), (W - 4, 4), (W - 4, H - 4), (4, H - 4), (4, 4)]),
-                           fc="white", ec="#E2DCE0", lw=0.75, alpha=0.94, zorder=0))
+                           fc="white", ec="#D8D8D8", lw=0.75, alpha=0.94, zorder=0))
     ax.text(W / 2, 20, "Zero-Leakage Data Protocol", ha="center", va="center",
             fontsize=5.3, weight="bold", color=U["ink"], zorder=3)
 
@@ -124,14 +124,14 @@ def draw_panel_c_compact(cv):
         (122, 46, U["aqua"], U["aqua_deep"], "-", "Public\nTest", 3.8),
         (174, 52, U["rose_tint"], U["rose_deep"], "-", "Clinical\nTrain", 3.8),
         (226, 73, U["rose"], U["rose_deep"], "-", "Clinical\nInternal\nValidation", 3.55),
-        (299, 74, U["lavender_tint"], U["lavender_deep"], (0, (3, 2)), "Clinical\nExternal\nValidation", 3.55),
+        (299, 74, U["peach_tint"], U["peach_deep"], (0, (3, 2)), "Clinical\nExternal\nValidation", 3.55),
     ]
     for bx, bw, fc, ec, ls, txt, fs in row1_specs:
         ax.add_patch(Rectangle((bx, r1_y), bw, r1_h, fc=fc, ec=ec, lw=0.85, ls=ls, zorder=3))
         ax.text(bx + bw / 2, r1_y + r1_h / 2, txt, ha="center", va="center",
                 fontsize=fs, weight="bold", color=U["ink"], linespacing=1.18, zorder=4)
 
-    # Clean non-crossing pastel ribbons flowing directly from Row 1 into Row 2 (no yellow badge!)
+    # Clean non-crossing pastel ribbons flowing directly from Row 1 into Row 2 (100% PRIMARY_4)
     r2_y, r2_h = 198, 66
     ribbons = [
         ([(10, r1_y + r1_h), (68, r1_y + r1_h), (74, r2_y), (10, r2_y)], U["sage"], 0.62),
@@ -141,7 +141,7 @@ def draw_panel_c_compact(cv):
         ([(198, r1_y + r1_h), (226, r1_y + r1_h), (246, r2_y), (188, r2_y)], U["rose"], 0.62),
         ([(122, r1_y + r1_h), (168, r1_y + r1_h), (300, r2_y), (266, r2_y)], U["aqua_mid"], 0.68),
         ([(226, r1_y + r1_h), (299, r1_y + r1_h), (338, r2_y), (300, r2_y)], U["rose"], 0.72),
-        ([(299, r1_y + r1_h), (373, r1_y + r1_h), (373, r2_y), (338, r2_y)], U["lavender"], 0.78),
+        ([(299, r1_y + r1_h), (373, r1_y + r1_h), (373, r2_y), (338, r2_y)], U["peach"], 0.78),
     ]
     for pts, col, alpha in ribbons:
         ax.add_patch(PathPatch(MplPath(pts + [pts[0]]), fc=col, ec="none", alpha=alpha, zorder=1))
@@ -151,17 +151,17 @@ def draw_panel_c_compact(cv):
     ax.text(61, r2_y + 22, "Pretrain", ha="center", va="center", fontsize=4.8, weight="bold", color=U["ink"], zorder=4)
     ax.text(61, r2_y + 44, "PG-AVJEPA", ha="center", va="center", fontsize=3.75, color=U["sage_deep"], zorder=4)
 
-    F1._hgrad_box(ax, 132, r2_y, 114, r2_h, [U["aqua_tint"], U["zone_cream"], U["rose_tint"]], r=8, ec="#4E5D6C", lw=0.95)
+    F1._hgrad_box(ax, 132, r2_y, 114, r2_h, [U["aqua_tint"], U["zone_cream"], U["rose_tint"]], r=8, ec="#555555", lw=0.95)
     ax.text(189, r2_y + 22, "Fine-tune", ha="center", va="center", fontsize=4.8, weight="bold", color=U["ink"], zorder=4)
     ax.text(189, r2_y + 44, "Linear / MIL-8", ha="center", va="center", fontsize=3.75, color=U["sub"], zorder=4)
 
-    F1._hgrad_box(ax, 266, r2_y, 107, r2_h, [U["aqua"], U["rose"], U["lavender"]], r=8, ec=U["rose_deep"], lw=0.95)
+    F1._hgrad_box(ax, 266, r2_y, 107, r2_h, [U["aqua"], U["peach"], U["rose"]], r=8, ec=U["rose_deep"], lw=0.95)
     ax.text(319.5, r2_y + 22, "Evaluation", ha="center", va="center", fontsize=4.7, weight="bold", color=U["ink"], zorder=4)
     ax.text(319.5, r2_y + 44, "Internal & External", ha="center", va="center", fontsize=3.65, color=U["ink"], zorder=4)
 
     for xa, xb in [(113, 131), (247, 265)]:
         ax.annotate("", xy=(xb, r2_y + r2_h / 2), xytext=(xa, r2_y + r2_h / 2),
-                    arrowprops=dict(arrowstyle="->", color="#2D3A45", lw=1.1, mutation_scale=7), zorder=5)
+                    arrowprops=dict(arrowstyle="->", color="#333333", lw=1.1, mutation_scale=7), zorder=5)
 
 
 def draw_panel_e_compact(cv):
