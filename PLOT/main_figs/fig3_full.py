@@ -173,7 +173,8 @@ def grouped_bars(cv, rect, hdr_y, tasks, ylim, ylabel=True):
         vals = [C.value(m, task, C.ACC) for m in C.MODELS_FULL]
         yerr = C.boot_yerr(C.MODELS_FULL, task, "accuracy", scale=100.0)
         C.bar_values(ax, xs, C.MODELS_FULL, vals, lo, hi, fmt="{:.2f}", width=1.0,
-                     size=3.2, ec="auto", lw=0.35, palette=C.FULL_COLOR, yerr=yerr)
+                     size=3.2, ec="auto", lw=0.35, palette=C.FULL_COLOR, yerr=yerr,
+                     hatch_by_modality=True)
         base_idx = [i for i, m in enumerate(C.MODELS_FULL) if not m.startswith("FaVoR") and np.isfinite(vals[i])]
         if base_idx:
             best_i = max(base_idx, key=lambda i: vals[i])
@@ -217,10 +218,11 @@ def main():
     grouped_bars(cv, (98, 432, 1245, 868), 390, PANEL_B, (40, 100, 10), ylabel=True)
     grouped_bars(cv, (1358, 432, 2050, 868), 390, PANEL_C, (40, 100, 10), ylabel=True)
 
-    # 2 x 8 shared legend spanning full width
-    C.centered_legend(cv, 1045, 954, C.MODELS_FULL, [8, 8], hollow=False, size=5.2, dy=34,
+    # 2 x 8 shared legend + compact single-line modality hatch key spanning full width
+    C.centered_legend(cv, 1045, 944, C.MODELS_FULL, [8, 8], hollow=False, size=5.1, dy=30,
                       handlelength=1.05, handleheight=1.05, columnspacing=1.25, handletextpad=0.38,
-                      palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
+                      palette=C.FULL_COLOR, alias=C.FULL_ALIAS, hatch_by_modality=True)
+    C.modality_hatch_key(cv, 1045, 1004, size=4.8)
 
     # d: 3 x 6 REAL clinical t-SNE grid (13 baselines plotted + 3 FaVoR slots auto-filled once best.pt arrives)
     draw_panel_d_tsne(cv)

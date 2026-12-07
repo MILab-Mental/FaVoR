@@ -222,6 +222,18 @@ FULL_ALIAS = {
     "FaVoR (VA)": "FaVoR-VA",
 }
 
+# Canonical modality membership & subtle hatch patterns for bar charts (Fig. 2h, Fig. 3b/c)
+MODEL_MODALITY = {
+    **{m: "Audio" for m in MODELS_35_FULL[:14]},
+    **{m: "Video" for m in MODELS_35_FULL[14:26]},
+    **{m: "AV" for m in MODELS_35_FULL[26:]},
+}
+MODALITY_HATCH = {
+    "Audio": "////",  # Diagonal stripes (acoustic)
+    "Video": "....",  # Fine dots (visual)
+    "AV": "",         # Clean solid fill (audio-visual)
+}
+
 # Canonical 28 core task order:
 # 01-13 Clinical Mental Core: Comprehensive Diagnosis (4) -> Broad/High-Risk Screening (3) -> Dual-Instrument Syndromes (6)
 # 14-28 Public AV Benchmarks: Discrete Emotion Cls. (7) -> Open-Set Multi-Label (1) -> Intensity/Dimensional & Mental Reg. (7)
@@ -255,6 +267,7 @@ def setup() -> None:
         "xtick.color": GRAY["tick"], "ytick.color": GRAY["tick"],
         "legend.frameon": False, "legend.fontsize": FS["legend"],
         "pdf.fonttype": 42, "svg.fonttype": "none", "savefig.dpi": 300,
+        "hatch.linewidth": 0.42,
         "mathtext.fontset": "custom", "mathtext.rm": "Rubik", "mathtext.it": "Rubik:italic",
         "mathtext.cal": "Rubik",
     })
@@ -500,25 +513,36 @@ def darken(hex_color: str, factor: float = 0.72) -> tuple[float, float, float]:
 
 
 def bar_values(ax, x, models, vals, lo, hi, fmt="{:.2f}", width=0.84, size=None,
-               ec="auto", lw=0.45, palette=None, yerr=None):
+               ec="auto", lw=0.45, palette=None, yerr=None, hatch_by_modality=False):
     """Bars starting at the axis bottom with bold vertical values at the base.
 
     NaN values leave an empty slot. ec='auto' uses a matching darker-hue outline (MARS style).
     Optional yerr: (2, len(models)) array of [lower_err, upper_err] for 95% CI whiskers.
+    Optional hatch_by_modality: distinguish Audio ('////'), Video ('....'), and AV (solid) via subtle hatching.
     """
     pal = COLOR if palette is None else palette
     for idx, (xi, m, v) in enumerate(zip(x, models, vals)):
         if not np.isfinite(v):
             continue
         edge = darken(pal[m], 0.72) if ec == "auto" else ec
-        ax.bar(xi, v - lo, width, bottom=lo, color=pal[m], lw=lw if edge else 0, ec=edge, zorder=2)
+        h_pat = MODALITY_HATCH.get(MODEL_MODALITY.get(m, "AV"), "") if hatch_by_modality else ""
+        if h_pat:
+            # 3-layer vector bar: solid fill -> subtle matching-hue hatch -> crisp outline
+            ax.bar(xi, v - lo, width, bottom=lo, color=pal[m], lw=0, ec="none", zorder=2)
+            hatch_col = darken(pal[m], 0.50)
+            ax.bar(xi, v - lo, width, bottom=lo, fc="none", ec=hatch_col, hatch=h_pat,
+                   lw=0.0, alpha=0.48, zorder=2.2)
+            if edge:
+                ax.bar(xi, v - lo, width, bottom=lo, fc="none", ec=edge, lw=lw, zorder=2.5)
+        else:
+            ax.bar(xi, v - lo, width, bottom=lo, color=pal[m], lw=lw if edge else 0, ec=edge, zorder=2)
         if yerr is not None:
             el, eh = float(yerr[0][idx]), float(yerr[1][idx])
             if np.isfinite(el) and np.isfinite(eh) and (el > 0 or eh > 0):
                 ax.errorbar(xi, v, yerr=[[el], [eh]], fmt="none", ecolor=GRAY["err"],
                             elinewidth=0.5, capsize=1.2, capthick=0.5, zorder=4)
         ax.text(xi, lo + (hi - lo) * 0.022, fmt.format(v), rotation=90, ha="center", va="bottom",
-                fontsize=size or FS["value"], weight="bold", color="black", zorder=3)
+                fontsize=size or FS["value"], weight="bold", color="black", zorder=3.5)
 
 
 def style_yaxis(ax, lo, hi, step, spines=("top", "right")):
@@ -745,13 +769,24 @@ def _rounded_swatch(legend, orig_handle, xdescent, ydescent, width, height, font
                           ec=orig_handle.get_edgecolor(), lw=orig_handle.get_linewidth())
 
 
+def _hatched_swatch(legend, orig_handle, xdescent, ydescent, width, height, fontsize):
+    return Rectangle((xdescent, ydescent), width, height, fc=orig_handle.get_facecolor(),
+                     ec=orig_handle.get_edgecolor(), lw=orig_handle.get_linewidth(),
+                     hatch=orig_handle.get_hatch())
+
+
 def legend(ax_or_fig, models, hollow=False, ncol=6, size=None, rounded=False,
-           palette=None, alias=None, **kw):
+           palette=None, alias=None, hatch_by_modality=False, **kw):
     """Row-first square legend: filled with black edge (bars) or hollow coloured squares (radar)."""
     pal = COLOR if palette is None else palette
-    handles = [Rectangle((0, 0), 1, 1, fc="white" if hollow else pal[m],
-                         ec=pal[m] if hollow else "#333333", lw=1.0 if hollow else 0.45)
-               for m in models]
+    handles = []
+    for m in models:
+        h_pat = MODALITY_HATCH.get(MODEL_MODALITY.get(m, "AV"), "") if (hatch_by_modality and not hollow) else ""
+        handles.append(
+            Rectangle((0, 0), 1, 1, fc="white" if hollow else pal[m],
+                      ec=pal[m] if hollow else "#333333", lw=1.0 if hollow else 0.45,
+                      hatch=h_pat or None)
+        )
     labels = [short(m, alias) for m in models]
     if ncol < len(models):                              # reorder so matplotlib fills row-by-row
         order = [i for c in range(ncol) for i in range(c, len(models), ncol)]
@@ -761,7 +796,30 @@ def legend(ax_or_fig, models, hollow=False, ncol=6, size=None, rounded=False,
                     columnspacing=1.5, borderaxespad=0, fontsize=size or FS["legend"])
     if rounded:
         defaults["handler_map"] = {Rectangle: HandlerPatch(patch_func=_rounded_swatch)}
+    elif hatch_by_modality and not hollow:
+        defaults["handler_map"] = {Rectangle: HandlerPatch(patch_func=_hatched_swatch)}
     return ax_or_fig.legend(handles, labels, **{**defaults, **kw})
+
+
+def modality_hatch_key(cv, cx, y, size=4.8):
+    """Compact single-line centered modality pattern key (Audio / Video / Audio-Visual)."""
+    items = [
+        ("Audio (striped)", MODALITY_HATCH["Audio"], UNI["aqua_tint"]),
+        ("Video (dotted)", MODALITY_HATCH["Video"], UNI["sage_tint"]),
+        ("Audio-Visual (solid)", MODALITY_HATCH["AV"], UNI["rose_tint"]),
+    ]
+    handles = [Rectangle((0, 0), 0, 0, fc="none", ec="none", lw=0)] + [
+        Rectangle((0, 0), 1, 1, fc=fc, ec="#333333", lw=0.48, hatch=h or None)
+        for _, h, fc in items
+    ]
+    labels = ["Modality pattern:"] + [lbl for lbl, _, _ in items]
+    return cv.fig.legend(
+        handles, labels, ncol=4, loc="center",
+        bbox_to_anchor=(cx / cv.W, 1 - y / cv.H),
+        fontsize=size, frameon=False,
+        handlelength=1.15, handleheight=0.95, handletextpad=0.38, columnspacing=1.25,
+        handler_map={Rectangle: HandlerPatch(patch_func=_hatched_swatch)},
+    )
 
 
 def centered_legend(cv, cx, y0, models, row_counts, hollow=True, size=5.5, dy=34, **kw):

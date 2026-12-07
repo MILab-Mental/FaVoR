@@ -235,7 +235,7 @@ def main():
         ax = cv.ax(x0, y0, x1, y1)
         yerr = C.boot_yerr(C.MODELS_FULL, task_id, "accuracy", scale=100.0) if task_id else None
         lo, hi, _ = C.bars(ax, C.MODELS_FULL, vals, fmt="{:.2f}", ec="auto", lw=0.35, size=3.65,
-                           palette=C.FULL_COLOR, yerr=yerr)
+                           palette=C.FULL_COLOR, yerr=yerr, hatch_by_modality=True)
         if task_id:
             base_idx = [i for i, m in enumerate(C.MODELS_FULL) if not m.startswith("FaVoR") and np.isfinite(vals[i])]
             if base_idx:
@@ -249,10 +249,11 @@ def main():
         ax.tick_params(axis="y", labelsize=5.2)
         ax.set_xlabel(xlabel, fontsize=5.6, labelpad=2.5)
 
-    # Bottom 2 x 8 filled legend under g
-    C.centered_legend(cv, 1088, 2566, C.MODELS_FULL, [8, 8], hollow=False, size=5.2, dy=34,
+    # Bottom 2 x 8 filled legend + compact single-line modality hatch key under h
+    C.centered_legend(cv, 1088, 2552, C.MODELS_FULL, [8, 8], hollow=False, size=5.1, dy=30,
                       handlelength=1.05, handleheight=1.05, columnspacing=1.2, handletextpad=0.38,
-                      palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
+                      palette=C.FULL_COLOR, alias=C.FULL_ALIAS, hatch_by_modality=True)
+    C.modality_hatch_key(cv, 1088, 2612, size=4.8)
     cv.save("fig2_full")
 
 
