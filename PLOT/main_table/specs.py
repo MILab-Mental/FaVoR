@@ -42,44 +42,48 @@ class MetricSpec:
     fmt: str = ".4f"
 
 
-# 28 tasks ordered logically:
-# 01-13 Private clinical mental health (RESULT first, ordered by clinical importance)
-# 14    Public mental health (AVEC2014-PHQ)
-# 15-22 Public affective classification (7 single-label + 1 multi-label)
-# 23-28 Public affective regression (6 continuous tasks)
+# 28 core tasks in unified canonical domain & task-type order:
+# 01-04 Clinician comprehensive diagnosis (RESULT + MINI)
+# 05-07 Broad distress & high-risk single-item screening (SCL-90 + DSM-5)
+# 08-13 Dual-verified DSM-5 x SCL-90 symptom syndromes
+# 14-20 Public affective discrete classification (7 ACC tasks)
+# 21    Public open-set multi-label recognition (1 Macro-F1 task)
+# 22-28 Public affective & mental health continuous regression (7 MAE / R^2 tasks)
 TASKS: tuple[TaskSpec, ...] = (
-    # Private clinical mental health (13)
+    # Clinician comprehensive diagnosis (4)
     TaskSpec("RESULT-total", "mental", "classification", "RESULT-total"),
     TaskSpec("RESULT-Depression", "mental", "classification", "RESULT-Depression"),
     TaskSpec("RESULT-Anxiety", "mental", "classification", "RESULT-Anxiety"),
     TaskSpec("MINI", "mental", "classification", "MINI"),
+    # Broad & high-risk screening (3)
     TaskSpec("SCL-Overall", "mental", "classification", "SCL-Overall"),
     TaskSpec("DSM-SuicidalIdeation", "mental", "classification", "DSM-SuicidalIdeation"),
+    TaskSpec("DSM-SleepProblems", "mental", "classification", "DSM-SleepProblems"),
+    # Dual-verified DSM-5 x SCL-90 syndromes (6)
     TaskSpec("DSMxSCL-Depression", "mental", "classification", "DSMxSCL-Depression"),
     TaskSpec("DSMxSCL-Anxiety", "mental", "classification", "DSMxSCL-Anxiety"),
-    TaskSpec("DSM-SleepProblems", "mental", "classification", "DSM-SleepProblems"),
     TaskSpec("DSMxSCL-SomaticSymptoms", "mental", "classification", "DSMxSCL-SomaticSymptoms"),
     TaskSpec("DSMxSCL-ObsessiveCompulsive", "mental", "classification", "DSMxSCL-ObsessiveCompulsive"),
     TaskSpec("DSMxSCL-AngerHostility", "mental", "classification", "DSMxSCL-AngerHostility"),
     TaskSpec("DSMxSCL-PersonalityInterpersonal", "mental", "classification", "DSMxSCL-PersonalityInterpersonal"),
-    # Public mental health (1)
-    TaskSpec("AVEC2014-PHQ", "ordinary", "regression", "AVEC2014-PHQ"),
-    # Public affective classification (8)
+    # Public discrete affective classification (7)
+    TaskSpec("RAVDESS-emotion", "ordinary", "classification", "RAVDESS-emotion"),
     TaskSpec("CREMA-D-emotion", "ordinary", "classification", "CREMA-D-emotion"),
-    TaskSpec("EmotionTalk-emotion", "ordinary", "classification", "EmotionTalk-emotion"),
-    TaskSpec("IEMOCAP-emotion", "ordinary", "classification", "IEMOCAP-emotion"),
     TaskSpec("MER2023-emotion", "ordinary", "classification", "MER2023-emotion"),
     TaskSpec("MER242526-emotion", "ordinary", "classification", "MER242526-emotion"),
-    TaskSpec("RAVDESS-emotion", "ordinary", "classification", "RAVDESS-emotion"),
+    TaskSpec("EmotionTalk-emotion", "ordinary", "classification", "EmotionTalk-emotion"),
+    TaskSpec("IEMOCAP-emotion", "ordinary", "classification", "IEMOCAP-emotion"),
     TaskSpec("RAVDESS-intensity", "ordinary", "classification", "RAVDESS-intensity"),
+    # Public open-set multi-label classification (1)
     TaskSpec("MER242526-26openset", "ordinary", "multilabel", "MER242526-26openset"),
-    # Public affective regression (6)
+    # Public affective & mental health continuous regression (7)
     TaskSpec("CREMA-D-intensity", "ordinary", "regression", "CREMA-D-intensity"),
+    TaskSpec("MER2023-pos-intensity", "ordinary", "regression", "MER2023-pos-intensity"),
+    TaskSpec("MER242526-pos-intensity", "ordinary", "regression", "MER242526-pos-intensity"),
     TaskSpec("IEMOCAP-valence", "ordinary", "regression", "IEMOCAP-valence"),
     TaskSpec("IEMOCAP-activation", "ordinary", "regression", "IEMOCAP-activation"),
     TaskSpec("IEMOCAP-dominance", "ordinary", "regression", "IEMOCAP-dominance"),
-    TaskSpec("MER2023-pos-intensity", "ordinary", "regression", "MER2023-pos-intensity"),
-    TaskSpec("MER242526-pos-intensity", "ordinary", "regression", "MER242526-pos-intensity"),
+    TaskSpec("AVEC2014-PHQ", "ordinary", "regression", "AVEC2014-PHQ"),
 )
 
 TASK_BY_NAME: dict[str, TaskSpec] = {t.name: t for t in TASKS}
@@ -115,45 +119,46 @@ METRICS_BY_TYPE: dict[str, tuple[MetricSpec, ...]] = {
     ),
 }
 
-# 35 models grouped cleanly by modality (Audio -> Video -> Audio-Visual)
+# 35 models ordered by unified Option 2:
+# Modality (Audio 14 -> Video 12 -> Audio-Visual 9) -> Regime (Direct -> DA -> DA-S -> FaVoR) -> Ascending Overall6
 MODELS: tuple[ModelSpec, ...] = (
-    # Audio (14)
-    ModelSpec("audiomae", "AudioMAE", "A", "baseline", "audiomae-base", "direct"),
-    ModelSpec("audiomae_da", "AudioMAE Large (DA-Scratch)", "A", "baseline", "audiomae-large", "scratch-pretrained"),
-    ModelSpec("wav2vec2", "wav2vec 2.0", "A", "baseline", "wav2vec2-large-lv60", "direct"),
-    ModelSpec("wavlm", "WavLM", "A", "baseline", "wavlm-large", "direct"),
-    ModelSpec("hubert", "HuBERT", "A", "baseline", "hubert-large-ll60k", "direct"),
-    ModelSpec("wavjepa", "WavJEPA", "A", "baseline", "wavjepa-base", "direct"),
-    ModelSpec("wavjepa_da", "WavJEPA (DA)", "A", "baseline", "wavjepa-base", "continued-pretrained"),
-    ModelSpec("whisper", "Whisper", "A", "baseline", "whisper-large-v3", "direct"),
+    # Audio (14): Direct (10) -> DA (2) -> DA-S (1) -> Ours (1)
     ModelSpec("data2vec", "data2vec", "A", "baseline", "data2vec-audio-large", "direct"),
-    ModelSpec("beats", "BEATs", "A", "baseline", "beats-iter3", "direct"),
     ModelSpec("eat", "EAT", "A", "baseline", "eat-large-20ep", "direct"),
-    ModelSpec("eat_da", "EAT (DA)", "A", "baseline", "eat-large-20ep", "continued-pretrained"),
+    ModelSpec("wavjepa", "WavJEPA", "A", "baseline", "wavjepa-base", "direct"),
+    ModelSpec("whisper", "Whisper", "A", "baseline", "whisper-large-v3", "direct"),
+    ModelSpec("audiomae", "AudioMAE", "A", "baseline", "audiomae-base", "direct"),
+    ModelSpec("beats", "BEATs", "A", "baseline", "beats-iter3", "direct"),
+    ModelSpec("wavlm", "WavLM", "A", "baseline", "wavlm-large", "direct"),
+    ModelSpec("wav2vec2", "wav2vec 2.0", "A", "baseline", "wav2vec2-large-lv60", "direct"),
+    ModelSpec("hubert", "HuBERT", "A", "baseline", "hubert-large-ll60k", "direct"),
     ModelSpec("emotion2vec", "Emotion2Vec", "A", "baseline", "emotion2vec-plus-large", "direct"),
+    ModelSpec("eat_da", "EAT (DA)", "A", "baseline", "eat-large-20ep", "continued-pretrained"),
+    ModelSpec("wavjepa_da", "WavJEPA (DA)", "A", "baseline", "wavjepa-base", "continued-pretrained"),
+    ModelSpec("audiomae_da", "AudioMAE Large (DA-S)", "A", "baseline", "audiomae-large", "scratch-pretrained"),
     ModelSpec("favor_a", "FaVoR (A)", "A", "favor", is_ours=True),
-    # Video (12)
+    # Video (12): Direct (9) -> DA (2) -> Ours (1)
     ModelSpec("clip", "CLIP", "V", "baseline", "clip-vit-large-patch14", "direct"),
     ModelSpec("dinov2", "DINOv2", "V", "baseline", "dinov2-vit-large-patch14", "direct"),
-    ModelSpec("dinov3", "DINOv3", "V", "baseline", "dinov3-vit-large-patch16", "direct"),
-    ModelSpec("videomae", "VideoMAE", "V", "baseline", "videomae-vit-large-patch16", "direct"),
-    ModelSpec("videomae_da", "VideoMAE (DA)", "V", "baseline", "videomae-vit-large-patch16", "continued-pretrained"),
     ModelSpec("hiera", "Hiera", "V", "baseline", "hiera-large-16x224", "direct"),
+    ModelSpec("videomae", "VideoMAE", "V", "baseline", "videomae-vit-large-patch16", "direct"),
     ModelSpec("mae_dfer", "MAE-DFER", "V", "baseline", "mae-dfer-lgi-former", "direct"),
-    ModelSpec("vjepa2_1", "V-JEPA 2.1", "V", "baseline", "vjepa2-1-vit-large-patch16-384", "direct"),
     ModelSpec("maskfeat", "MaskFeat", "V", "baseline", "maskfeat-mvit-large", "direct"),
-    ModelSpec("maskfeat_da", "MaskFeat (DA)", "V", "baseline", "maskfeat-mvit-large", "continued-pretrained"),
+    ModelSpec("dinov3", "DINOv3", "V", "baseline", "dinov3-vit-large-patch16", "direct"),
+    ModelSpec("vjepa2_1", "V-JEPA 2.1", "V", "baseline", "vjepa2-1-vit-large-patch16-384", "direct"),
     ModelSpec("vjepa2", "V-JEPA 2", "V", "baseline", "vjepa2-vit-large", "direct"),
+    ModelSpec("videomae_da", "VideoMAE (DA)", "V", "baseline", "videomae-vit-large-patch16", "continued-pretrained"),
+    ModelSpec("maskfeat_da", "MaskFeat (DA)", "V", "baseline", "maskfeat-mvit-large", "continued-pretrained"),
     ModelSpec("favor_v", "FaVoR (V)", "V", "favor", is_ours=True),
-    # Audio-Visual (9)
-    ModelSpec("cavmae", "CAV-MAE Scale++", "VA", "baseline", "cav-mae-scale-plus-plus", "direct"),
-    ModelSpec("cavmae_da", "CAV-MAE Scale++ (DA)", "VA", "baseline", "cav-mae-scale-plus-plus", "continued-pretrained"),
-    ModelSpec("avsiam", "AVSiam", "VA", "baseline", "avsiam-base-plus", "direct"),
-    ModelSpec("avsiam_da", "AVSiam Large (DA-Scratch)", "VA", "baseline", "avsiam-large", "scratch-pretrained"),
+    # Audio-Visual (9): Direct (4) -> DA (1) -> DA-S (3) -> Ours (1)
     ModelSpec("languagebind", "LanguageBind", "VA", "baseline", "languagebind-audio-large-video-large-v1-5", "direct"),
+    ModelSpec("cavmae", "CAV-MAE Scale++", "VA", "baseline", "cav-mae-scale-plus-plus", "direct"),
+    ModelSpec("avsiam", "AVSiam", "VA", "baseline", "avsiam-base-plus", "direct"),
     ModelSpec("avhubert", "AV-HuBERT", "VA", "baseline", "av-hubert-large", "direct"),
-    ModelSpec("socialmae_da", "Social-MAE (DA-Scratch)", "VA", "baseline", "social-mae", "scratch-pretrained"),
-    ModelSpec("leavjepa_da", "LeAVJEPA (DA-Scratch)", "VA", "baseline", "leavjepa-large", "scratch-pretrained"),
+    ModelSpec("cavmae_da", "CAV-MAE Scale++ (DA)", "VA", "baseline", "cav-mae-scale-plus-plus", "continued-pretrained"),
+    ModelSpec("avsiam_da", "AVSiam Large (DA-S)", "VA", "baseline", "avsiam-large", "scratch-pretrained"),
+    ModelSpec("socialmae_da", "Social-MAE (DA-S)", "VA", "baseline", "social-mae", "scratch-pretrained"),
+    ModelSpec("leavjepa_da", "LeAVJEPA (DA-S)", "VA", "baseline", "leavjepa-large", "scratch-pretrained"),
     ModelSpec("favor_va", "FaVoR (VA)", "VA", "favor", is_ours=True),
 )
 

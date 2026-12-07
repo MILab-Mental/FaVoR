@@ -135,28 +135,71 @@ MODELS_EXT = BASELINES + [FAVOR, FAVOR_ALT]  # 12 entries, as in reference Fig. 
 COLOR = dict(zip(MODELS_EXT, REF_COLORS))
 
 
+# Unified 35-model canonical Option-2 ordering:
+# Modality (Audio 14 | Video 12 | Audio-Visual 9) -> Training regime (Direct -> DA -> DA-S -> FaVoR) -> Ascending Overall6
+MODELS_35_FULL = [
+    # Audio (14): Direct (10) -> DA (2) -> DA-S (1) -> FaVoR (1)
+    "data2vec", "EAT", "WavJEPA", "Whisper", "AudioMAE",
+    "BEATs", "WavLM", "wav2vec 2.0", "HuBERT", "Emotion2Vec",
+    "EAT (Domain Adaption)", "WavJEPA (Domain Adaption)",
+    "AudioMAE Large (Domain Adaption from Scratch)",
+    "FaVoR (A)",
+    # Video (12): Direct (9) -> DA (2) -> FaVoR (1)
+    "CLIP", "DINOv2", "Hiera", "VideoMAE", "MAE-DFER",
+    "MaskFeat", "DINOv3", "V-JEPA 2.1", "V-JEPA 2",
+    "VideoMAE (Domain Adaption)", "MaskFeat (Domain Adaption)",
+    "FaVoR (V)",
+    # Audio-Visual (9): Direct (4) -> DA (1) -> DA-S (3) -> FaVoR (1)
+    "LanguageBind", "CAV-MAE Scale++", "AVSiam", "AV-HuBERT",
+    "CAV-MAE Scale++ (Domain Adaption)",
+    "AVSiam Large (Domain Adaption from Scratch)",
+    "Social-MAE (Domain Adaption from Scratch)",
+    "LeAVJEPA (Domain Adaption from Scratch)",
+    "FaVoR (VA)",
+]
+
 # Extended 16-model palette strictly following Fig. 1b's pastel spectrum (Aqua -> Mint -> Butter -> Peach -> Lavender -> Rose-Coral).
+# Order-preserving subsequence of MODELS_35_FULL (Option 2: Modality -> Direct -> DA -> FaVoR).
 FULL_COLORS = [
-    "#78C1C5", "#92D1CC", "#A6D8B4", "#B6DCA0", "#C8DE84",   # 5 Audio (aqua -> mint -> sage-lime)
-    "#E9E294", "#F3D69A", "#F3C39B", "#F0B29F",              # 4 Video (butter -> warm peach -> apricot)
-    "#D9C7E3", "#C6AFD9", "#CCA3CB", "#DB9EB4",              # 4 AV incl. DA (lavender -> orchid -> dusty rose)
-    "#EA9893", "#DC7C86", "#C85C58",                         # 3 FaVoR (V, A, VA - coral -> rose -> deep rose-coral)
+    "#78C1C5", "#92D1CC", "#A6D8B4", "#B6DCA0", "#C8DE84",   # 5 Audio (4 Direct ascending + 1 DA)
+    "#E9E294", "#F3D69A", "#F3C39B", "#F0B29F",              # 4 Video (4 Direct ascending)
+    "#D9C7E3", "#C6AFD9", "#CCA3CB", "#DB9EB4",              # 4 AV (3 Direct ascending + 1 DA)
+    "#EA9893", "#DC7C86", "#C85C58",                         # 3 FaVoR (V, A, VA)
 ]
 MODELS_FULL = [
-    "AudioMAE", "WavLM", "Whisper", "Emotion2Vec", "WavJEPA (Domain Adaption)",
-    "DINOv3", "VideoMAE", "MAE-DFER", "V-JEPA 2",
-    "AV-HuBERT", "AVSiam", "CAV-MAE Scale++", "CAV-MAE Scale++ (Domain Adaption)",
+    "Whisper", "AudioMAE", "WavLM", "Emotion2Vec", "WavJEPA (Domain Adaption)",
+    "VideoMAE", "MAE-DFER", "DINOv3", "V-JEPA 2",
+    "CAV-MAE Scale++", "AVSiam", "AV-HuBERT", "CAV-MAE Scale++ (Domain Adaption)",
     "FaVoR (V)", "FaVoR (A)", "FaVoR (VA)",
 ]
 FULL_COLOR = dict(zip(MODELS_FULL, FULL_COLORS))
 FULL_ALIAS = {
     "WavJEPA (Domain Adaption)": "WavJEPA (DA)",
+    "MaskFeat (Domain Adaption)": "MaskFeat (DA)",
     "CAV-MAE Scale++": "CAV-MAE S++",
     "CAV-MAE Scale++ (Domain Adaption)": "CAV-MAE (DA)",
     "FaVoR (V)": "FaVoR-V",
     "FaVoR (A)": "FaVoR-A",
     "FaVoR (VA)": "FaVoR-VA",
 }
+
+# Canonical 28 core task order:
+# 01-13 Clinical Mental Core: Comprehensive Diagnosis (4) -> Broad/High-Risk Screening (3) -> Dual-Instrument Syndromes (6)
+# 14-28 Public AV Benchmarks: Discrete Emotion Cls. (7) -> Open-Set Multi-Label (1) -> Intensity/Dimensional & Mental Reg. (7)
+CORE_CLINICAL_13 = [
+    "RESULT-total", "RESULT-Depression", "RESULT-Anxiety", "MINI",
+    "SCL-Overall", "DSM-SuicidalIdeation", "DSM-SleepProblems",
+    "DSMxSCL-Depression", "DSMxSCL-Anxiety", "DSMxSCL-SomaticSymptoms",
+    "DSMxSCL-ObsessiveCompulsive", "DSMxSCL-AngerHostility", "DSMxSCL-PersonalityInterpersonal",
+]
+CORE_PUBLIC_15 = [
+    "RAVDESS-emotion", "CREMA-D-emotion", "MER2023-emotion", "MER242526-emotion",
+    "EmotionTalk-emotion", "IEMOCAP-emotion", "RAVDESS-intensity",
+    "MER242526-26openset",
+    "CREMA-D-intensity", "MER2023-pos-intensity", "MER242526-pos-intensity",
+    "IEMOCAP-valence", "IEMOCAP-activation", "IEMOCAP-dominance", "AVEC2014-PHQ",
+]
+DOMAIN_ORDER_3 = ["General", "Emotion", "Mental health"]
 
 
 def setup() -> None:
@@ -248,7 +291,7 @@ class Canvas:
 
 # ----------------------------------------------------------------------------- data
 TASKS = {r["task_id"]: r for r in read_tasks(ROOT)}
-CORE = mental_core_tasks(ROOT)
+CORE = list(CORE_CLINICAL_13)
 ACC, F1, AUC = 0, 1, 2      # classification triplet
 MAE, RMSE, R2 = 0, 1, 2     # regression triplet
 

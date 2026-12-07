@@ -111,7 +111,12 @@ def render_task_table(
         lines.append(r"\midrule")
         lines.append(rf"\multicolumn{{{n_cols}}}{{c}}{{\textit{{{group_title}}}}} \\")
         lines.append(r"\midrule")
+        prev_regime = None
         for model in (m for m in MODELS if m.modality == mod_code):
+            regime = "favor" if model.is_ours else model.bl_route
+            if prev_regime is not None and regime != prev_regime:
+                lines.append(rf"\cmidrule(lr){{1-{n_cols}}}")
+            prev_regime = regime
             entry = task_results.get(model.key)
             name_tex = _tex_escape(model.display)
             if model.is_ours:

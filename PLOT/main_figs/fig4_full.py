@@ -28,24 +28,7 @@ SEGMENTS = [("MH-ACC", C.CORE, C.ACC, 1), ("MH-F1", C.CORE, C.F1, 1),
             ("MH-AUC", C.CORE, C.AUC, 100), ("Emo-ACC", EMOTION_CLS, C.ACC, 1),
             ("Emo-F1", EMOTION_CLS, C.F1, 1), ("Emo-AUC", EMOTION_CLS, C.AUC, 100)]
 
-MODELS_35 = [
-    # Audio (14)
-    "AudioMAE", "AudioMAE Large (Domain Adaption from Scratch)",
-    "wav2vec 2.0", "WavLM", "HuBERT", "WavJEPA", "WavJEPA (Domain Adaption)",
-    "Whisper", "data2vec", "BEATs", "EAT", "EAT (Domain Adaption)",
-    "Emotion2Vec", "FaVoR (A)",
-    # Video (12)
-    "CLIP", "DINOv2", "DINOv3", "VideoMAE", "VideoMAE (Domain Adaption)",
-    "Hiera", "MAE-DFER", "V-JEPA 2", "V-JEPA 2.1",
-    "MaskFeat", "MaskFeat (Domain Adaption)", "FaVoR (V)",
-    # Audio-Visual (9)
-    "CAV-MAE Scale++", "CAV-MAE Scale++ (Domain Adaption)",
-    "AVSiam", "AVSiam Large (Domain Adaption from Scratch)",
-    "LanguageBind", "AV-HuBERT",
-    "LeAVJEPA (Domain Adaption from Scratch)",
-    "Social-MAE (Domain Adaption from Scratch)",
-    "FaVoR (VA)",
-]
+MODELS_35 = list(C.MODELS_35_FULL)
 
 SHORT_35 = {
     "AudioMAE Large (Domain Adaption from Scratch)": "AudioMAE-L (DA-S)",
@@ -126,13 +109,17 @@ def main():
                 weight="bold" if is_favor else "normal",
                 color=C.UNI["coral_deep"] if is_favor else "#444444", zorder=4)
 
+    # Primary modality separators (Audio | Video | Audio-Visual)
     for sep in (13.5, 25.5):
-        ax.axvline(sep, color="#999999", ls=(0, (3, 3)), lw=0.75, zorder=1)
+        ax.axvline(sep, color="#777777", ls=(0, (3, 3)), lw=0.80, zorder=1)
+    # Subtle within-modality training-regime separators (Direct | DA | DA-S | FaVoR)
+    for sub_sep in (9.5, 11.5, 12.5, 22.5, 24.5, 29.5, 30.5, 33.5):
+        ax.axvline(sub_sep, color="#D4D4D4", ls=":", lw=0.55, zorder=1)
 
     groups = [
-        (0, 13, "Audio models (n = 14)", C.UNI["aqua_tint"], C.UNI["aqua"]),
-        (14, 25, "Video models (n = 12)", C.UNI["peach_tint"], C.UNI["peach_mid"]),
-        (26, 34, "Audio-visual models (n = 9)", C.UNI["rose_tint"], C.UNI["rose"]),
+        (0, 13, "Audio (n = 14) · Direct → DA → DA-S → FaVoR", C.UNI["aqua_tint"], C.UNI["aqua"]),
+        (14, 25, "Video (n = 12) · Direct → DA → FaVoR", C.UNI["peach_tint"], C.UNI["peach_mid"]),
+        (26, 34, "AV (n = 9) · Direct → DA → DA-S → FaVoR", C.UNI["rose_tint"], C.UNI["rose"]),
     ]
     n_tot = len(MODELS_35)
     ax_x0, ax_x1 = 102, 1906
@@ -140,7 +127,7 @@ def main():
         px0 = ax_x0 + (i0 - 0.1 + 0.6) / (n_tot + 0.2) * (ax_x1 - ax_x0)
         px1 = ax_x0 + (i1 + 0.1 + 0.6) / (n_tot + 0.2) * (ax_x1 - ax_x0)
         cv.rounded(px0, 16, px1, 50, fc=fc, ec=ec, r=10, lw=0.65, z=-2)
-        cv.text((px0 + px1) / 2, 33, label, fontsize=5.8, weight="bold", color="#2B2B2B", zorder=1)
+        cv.text((px0 + px1) / 2, 33, label, fontsize=5.15, weight="bold", color="#2B2B2B", zorder=1)
 
     ax.set(xlim=(-0.6, n_tot - 0.4), ylim=(lo, hi))
     ax.set_ylabel("Overall performance (%)", fontsize=6.6, labelpad=4)

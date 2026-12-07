@@ -8,8 +8,8 @@ from matplotlib.patches import Circle, Rectangle
 import common as C
 import schematics as S
 
-PANEL_B = [("CREMA-D", "CREMA-D-emotion"), ("EmotionTalk", "EmotionTalk-emotion"),
-           ("MER2023", "MER2023-emotion"), ("RAVDESS", "RAVDESS-emotion"),
+PANEL_B = [("RAVDESS", "RAVDESS-emotion"), ("CREMA-D", "CREMA-D-emotion"),
+           ("MER2023", "MER2023-emotion"), ("EmotionTalk", "EmotionTalk-emotion"),
            ("IEMOCAP", "IEMOCAP-emotion")]
 PANEL_C = [("RESULT Total", "RESULT-total"), ("RESULT Depr.", "RESULT-Depression"),
            ("RESULT Anx.", "RESULT-Anxiety")]
@@ -17,11 +17,14 @@ PANEL_C = [("RESULT Total", "RESULT-total"), ("RESULT Depr.", "RESULT-Depression
 TSNE_TASK = "RESULT-total"
 TSNE_CLASS_STYLE = C.TSNE_CLASS_STYLE
 
-# Full 3 x 6 = 18-model t-SNE lineup (15 baselines incl. HuBERT & V-JEPA 2.1 + 3 FaVoR models at the end)
+# Strict 3-row modality-aligned 3 x 6 = 18-model t-SNE lineup (Option 2 order-preserving subsequence):
+# Row 1: 6 Audio  (5 Direct ascending + 1 DA)
+# Row 2: 6 Video  (5 Direct ascending + 1 DA)
+# Row 3: 3 AV (2 Direct ascending + 1 DA) + 3 FaVoR (V, A, VA)
 TSNE_MODELS_18 = [
-    "AudioMAE", "WavLM", "HuBERT", "Whisper", "Emotion2Vec", "WavJEPA (Domain Adaption)",
-    "DINOv3", "VideoMAE", "MAE-DFER", "V-JEPA 2", "V-JEPA 2.1", "AV-HuBERT",
-    "AVSiam", "CAV-MAE Scale++", "CAV-MAE Scale++ (Domain Adaption)",
+    "Whisper", "AudioMAE", "WavLM", "HuBERT", "Emotion2Vec", "WavJEPA (Domain Adaption)",
+    "VideoMAE", "MAE-DFER", "DINOv3", "V-JEPA 2.1", "V-JEPA 2", "MaskFeat (Domain Adaption)",
+    "CAV-MAE Scale++", "AV-HuBERT", "CAV-MAE Scale++ (Domain Adaption)",
     "FaVoR (V)", "FaVoR (A)", "FaVoR (VA)",
 ]
 
@@ -37,6 +40,7 @@ _MODEL_TO_FEAT_PATH = {
     "MAE-DFER": "OUTPUT/baselines/finetune/mae-dfer-lgi-former/direct/mental/{task}/features.npy",
     "V-JEPA 2": "OUTPUT/baselines/finetune/vjepa2-vit-large/direct/mental/{task}/features.npy",
     "V-JEPA 2.1": "OUTPUT/baselines/finetune/vjepa2-1-vit-large-patch16-384/direct/mental/{task}/features.npy",
+    "MaskFeat (Domain Adaption)": "OUTPUT/baselines/finetune/maskfeat-mvit-large/continued-pretrained/mental/{task}/features.npy",
     "AV-HuBERT": "OUTPUT/baselines/finetune/av-hubert-large/direct/mental/{task}/features.npy",
     "AVSiam": "OUTPUT/baselines/finetune/avsiam-base-plus/direct/mental/{task}/features.npy",
     "CAV-MAE Scale++": "OUTPUT/baselines/finetune/cav-mae-scale-plus-plus/direct/mental/{task}/features.npy",
@@ -92,15 +96,26 @@ def _load_or_compute_tsne(models, task: str) -> dict[str, dict]:
 
 
 def draw_panel_d_tsne(cv):
-    """Full 3 x 6 clinical t-SNE grid (15 baselines + 3 FaVoR models) + compact 1-line footer below."""
+    """Strict 3-row modality-aligned 3 x 6 clinical t-SNE grid (Row 1 Audio, Row 2 Video, Row 3 AV + FaVoR)."""
     tsne_data = _load_or_compute_tsne(TSNE_MODELS_18, TSNE_TASK)
-    col_w, gap_x = 312, 22
+    col_w, gap_x = 308, 22
     row_h, gap_y = 186, 40
+    x_left = 74
     n_ref = next((v["n"] for v in tsne_data.values()), 393)
+
+    # Subtle vertical row modality labels on far left (Audio / Video / AV & FaVoR)
+    row_tags = [
+        (0, "Audio", C.UNI["aqua_deep"]),
+        (1, "Video", C.UNI["peach_deep"]),
+        (2, "AV & FaVoR", C.UNI["rose_deep"]),
+    ]
+    for r_idx, r_lbl, r_col in row_tags:
+        ry_mid = 1068 + r_idx * (row_h + gap_y) + row_h / 2
+        cv.text(32, ry_mid, r_lbl, rotation=90, fontsize=5.4, weight="bold", color=r_col)
 
     for i, m in enumerate(TSNE_MODELS_18):
         r, c = divmod(i, 6)
-        x0 = 56 + c * (col_w + gap_x)
+        x0 = x_left + c * (col_w + gap_x)
         y0 = 1068 + r * (row_h + gap_y)
         is_fav = m.startswith("FaVoR")
         cv.text(x0 + col_w / 2, y0 - 13, C.short(m, C.FULL_ALIAS), fontsize=5.5,

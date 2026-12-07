@@ -287,11 +287,11 @@ def draw_fig1_panel_a(cv):
     cv.text(452, 304, "Open Multimodal Datasets (29 Public Corpora)", fontsize=5.8, weight="bold", color=PAL["ink"], zorder=2)
     pillars = [
         (36, 286, U["aqua_tint"], U["aqua_deep"], "General AV & Speech (9)",
-         "VoxTube · VoxCeleb\nCN-CVS1 · CN-CVS2\nCN-CVS3 · CN-Celeb-AV\nHDTF · AISHELL-1\nMAGICDATA", "av"),
+         "VoxTube · VoxCeleb\nCNCVS3 · MAGICDATA\nCNCVS2 · AISHELL-1\nCNCVS1 · CNS-AV\nHDTF", "av"),
         (326, 576, U["sage_tint"], U["sage_deep"], "Open Emotion (14)",
-         "MER2023 · MER24/25/26\nIEMOCAP · CREMA-D\nEmotionTalk · RAVDESS\nM3ED · ESD-Chinese\nCNSCED · ASVP-ESD\nEMOVIE · CSEMOTIONS\nEMNS · CASIA", "emo"),
+         "MER242526 · MER2023\nESD-Chinese · M3ED\nEmotionTalk · CNSCED\nASVP-ESD · IEMOCAP\nEMOVIE · CREMA-D\nCSEMOTIONS · RAVDESS\nEMNS · CASIA", "emo"),
         (616, 866, U["rose_tint"], U["rose_deep"], "Open Mental Health (6)",
-         "AVEC2014 · PDCH\nCMDC · Androids\nMODMA · EATD-Corpus", "mh"),
+         "PDCH · CMDC\nAndroids · AVEC2014\nMODMA · EATD-Corpus", "mh"),
     ]
     for px0, px1, fc, dk, title, ds_list, kind in pillars:
         cv.rounded(px0, 326, px1, 656, fc="white", ec="#DDE1E4", r=12, lw=0.6, z=0)

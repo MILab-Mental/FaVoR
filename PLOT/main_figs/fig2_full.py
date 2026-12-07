@@ -8,39 +8,40 @@ import schematics as S
 
 INTERP_DIR = Path(__file__).resolve().parents[2] / "OUTPUT/interpretability"
 
-# Panel c: ALL 13 clinical Mental Core tasks (AUC-ROC %)
+# Panel c: ALL 13 clinical Mental Core tasks in canonical clinical-tier order (AUC-ROC %)
+# Comprehensive diagnosis (4) -> Broad & high-risk screening (3) -> Dual-verified DSM x SCL syndromes (6)
 MENTAL_13 = [
+    ("RES Total", "RESULT-total"),
+    ("RES Depr.", "RESULT-Depression"),
+    ("RES Anx.", "RESULT-Anxiety"),
+    ("MINI", "MINI"),
+    ("SCL Overall", "SCL-Overall"),
     ("DSM Suicidal", "DSM-SuicidalIdeation"),
     ("DSM Sleep", "DSM-SleepProblems"),
-    ("SCL Overall", "SCL-Overall"),
     ("DxS Depr.", "DSMxSCL-Depression"),
     ("DxS Anx.", "DSMxSCL-Anxiety"),
     ("DxS Somatic", "DSMxSCL-SomaticSymptoms"),
     ("DxS OCD", "DSMxSCL-ObsessiveCompulsive"),
     ("DxS Anger", "DSMxSCL-AngerHostility"),
     ("DxS Pers.", "DSMxSCL-PersonalityInterpersonal"),
-    ("MINI", "MINI"),
-    ("RES Total", "RESULT-total"),
-    ("RES Depr.", "RESULT-Depression"),
-    ("RES Anx.", "RESULT-Anxiety"),
 ]
 
-# Panel d: ALL 15 Ordinary / Emotion tasks (cls: ACC %, openset: Macro-F1 %, reg: inverted MAE)
+# Panel d: ALL 15 Public AV tasks grouped by task type (contiguous Classification -> Open-Set -> Regression sectors!)
 ORD_15 = [
+    ("RAVDESS emo", "RAVDESS-emotion"),
     ("CREMA-D emo", "CREMA-D-emotion"),
-    ("CREMA-D int*", "CREMA-D-intensity"),
+    ("MER23 emo", "MER2023-emotion"),
+    ("MER24 emo", "MER242526-emotion"),
     ("EmoTalk", "EmotionTalk-emotion"),
     ("IEMOCAP emo", "IEMOCAP-emotion"),
+    ("RAVDESS int", "RAVDESS-intensity"),
+    ("MER24\nopen", "MER242526-26openset"),
+    ("CREMA-D\nint*", "CREMA-D-intensity"),
+    ("MER23 int*", "MER2023-pos-intensity"),
+    ("MER24 int*", "MER242526-pos-intensity"),
     ("IEMOCAP val*", "IEMOCAP-valence"),
     ("IEMOCAP act*", "IEMOCAP-activation"),
     ("IEMOCAP dom*", "IEMOCAP-dominance"),
-    ("MER23 emo", "MER2023-emotion"),
-    ("MER23 int*", "MER2023-pos-intensity"),
-    ("MER24 emo", "MER242526-emotion"),
-    ("MER24 int*", "MER242526-pos-intensity"),
-    ("MER24 open", "MER242526-26openset"),
-    ("RAVDESS emo", "RAVDESS-emotion"),
-    ("RAVDESS int", "RAVDESS-intensity"),
     ("AVEC14 PHQ*", "AVEC2014-PHQ"),
 ]
 

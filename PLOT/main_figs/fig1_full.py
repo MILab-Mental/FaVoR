@@ -36,37 +36,68 @@ def draw_panel_a_compact(cv):
 
 
 def draw_panel_b_compact(cv):
-    """Circular polar bar chart shifted up to y: 710..1580."""
-    datasets = sorted(C.all_datasets(), key=lambda r: -r[2])
-    n = len(datasets)
+    """Circular polar bar chart grouped into 3 domain arcs (General 9 | Emotion 14 | Mental 7), descending within each domain."""
+    raw = C.all_datasets()
+    groups = []
+    for dom in C.DOMAIN_ORDER_3:
+        sub = sorted([r for r in raw if r[0] == dom], key=lambda r: -r[2])
+        groups.append((dom, sub))
+
     ax = cv.ax(-18, 710, 725, 1580, projection="polar")
     ax.set_theta_zero_location("E")
     ax.set_theta_direction(-1)
     ax.axis("off")
 
-    counts = np.array([r[2] for r in datasets], float)
-    logc = np.log10(counts)
-    heights = 0.25 + 0.30 * (logc - logc.min()) / (logc.max() - logc.min())
+    all_counts = np.array([r[2] for _, sub in groups for r in sub], float)
+    log_min, log_max = np.log10(all_counts.min()), np.log10(all_counts.max())
     r_inner = 0.56
-    theta = np.linspace(0, 2 * np.pi, n, endpoint=False) + np.radians(5)
-    width = 2 * np.pi / n * 0.88
 
-    for i, (dom, name, cnt) in enumerate(datasets):
-        th, h = theta[i], heights[i]
-        ax.bar(th, h, width=width, bottom=r_inner, color=F1.POLAR_CMAP(i / max(n - 1, 1)),
-               ec="white", lw=0.7, zorder=2)
-        deg = (-np.degrees(th)) % 360
-        flip = 90 < deg < 270
-        rot = deg - 180 if flip else deg
-        ha_out, ha_in = ("right", "left") if flip else ("left", "right")
-        lbl_cnt = f"{cnt/1e6:.2f}M" if cnt >= 1e6 else (f"{cnt/1e3:.1f}k" if cnt >= 1e4 else f"{cnt:,}")
-        ax.text(th, r_inner + h - 0.03, lbl_cnt, rotation=rot, rotation_mode="anchor",
-                ha=ha_in, va="center", fontsize=5.1, color="#1A1A1A", zorder=4)
-        ax.text(th, r_inner + h + 0.04, name, rotation=rot, rotation_mode="anchor",
-                ha=ha_out, va="center", fontsize=5.3, color="#1A1A1A", zorder=4)
-        ax.text(th, r_inner - 0.035, dom.replace("Mental health", "Mental"),
-                rotation=rot, rotation_mode="anchor", ha=ha_in, va="center",
-                fontsize=4.3, color=F1.DOM_COLOR[dom], zorder=4)
+    # Allocate 360 deg with 6 deg clean gaps between the 3 domains
+    gap_deg = 6.0
+    n_tot = sum(len(sub) for _, sub in groups)
+    slot_deg = (360.0 - gap_deg * len(groups)) / n_tot
+    width = np.radians(slot_deg * 0.86)
+
+    # Exact Fig. 1b spectrum sub-ranges matched to each domain's semantic hue across Fig. 1a/e/f
+    dom_cmap_rng = {
+        "General": (0.00, 0.22),        # Aqua -> Mint
+        "Emotion": (0.28, 0.65),        # Soft Lime -> Butter -> Peach
+        "Mental health": (0.72, 1.00),  # Coral -> Dusty Rose -> Lavender
+    }
+    dom_short = {"General": "General (9)", "Emotion": "Emotion (14)", "Mental health": "Mental (7)"}
+
+    cur_deg = 3.0
+    for dom, sub in groups:
+        c0, c1 = dom_cmap_rng[dom]
+        m = len(sub)
+        start_rad = np.radians(cur_deg - slot_deg * 0.45)
+        for j, (_, name, cnt) in enumerate(sub):
+            th = np.radians(cur_deg)
+            h = 0.25 + 0.30 * (np.log10(cnt) - log_min) / (log_max - log_min)
+            frac = c0 + (c1 - c0) * (j / max(m - 1, 1))
+            ax.bar(th, h, width=width, bottom=r_inner, color=F1.POLAR_CMAP(frac),
+                   ec="white", lw=0.7, zorder=2)
+
+            deg = (-np.degrees(th)) % 360
+            flip = 90 < deg < 270
+            rot = deg - 180 if flip else deg
+            ha_out, ha_in = ("right", "left") if flip else ("left", "right")
+            lbl_cnt = f"{cnt/1e6:.2f}M" if cnt >= 1e6 else (f"{cnt/1e3:.1f}k" if cnt >= 1e4 else f"{cnt:,}")
+            ax.text(th, r_inner + h - 0.03, lbl_cnt, rotation=rot, rotation_mode="anchor",
+                    ha=ha_in, va="center", fontsize=5.0, color="#1A1A1A", zorder=4)
+            ax.text(th, r_inner + h + 0.04, name, rotation=rot, rotation_mode="anchor",
+                    ha=ha_out, va="center", fontsize=5.2, color="#1A1A1A", zorder=4)
+            cur_deg += slot_deg
+
+        end_rad = np.radians(cur_deg - slot_deg + slot_deg * 0.45)
+        arc_ang = np.linspace(start_rad, end_rad, 60)
+        # Clean inner domain ribbon & centered bold domain label
+        ax.plot(arc_ang, np.full_like(arc_ang, r_inner - 0.035),
+                color=F1.DOM_COLOR[dom], lw=3.6, solid_capstyle="butt", zorder=3)
+        mid_rad = 0.5 * (start_rad + end_rad)
+        ax.text(mid_rad, r_inner - 0.24, dom_short[dom], ha="center", va="center",
+                fontsize=4.6, weight="bold", color=C.darken(F1.DOM_COLOR[dom], 0.72), zorder=5)
+        cur_deg += gap_deg
 
     ang = np.linspace(0, 2 * np.pi, 180)
     ax.plot(ang, np.full_like(ang, r_inner), color="#444444", lw=0.55, zorder=3)
@@ -243,16 +274,16 @@ def draw_panel_f_full(cv):
 
 
 def draw_panel_g_full(cv):
-    """10-axis mental-health-first benchmark radar across 16 models (y: 1612..2168)."""
+    """10-axis mental-health-first benchmark radar across 16 models (canonical task order; y: 1612..2168)."""
     categories = [
+        ("Clinical\nOutcomes", ["RESULT-total", "RESULT-Depression", "RESULT-Anxiety", "MINI"], C.ACC, 1),
+        ("SCL-90\nOverall", ["SCL-Overall"], C.ACC, 1),
         ("DSM\nSuicidal", ["DSM-SuicidalIdeation"], C.ACC, 1),
         ("DSM\nSleep", ["DSM-SleepProblems"], C.ACC, 1),
-        ("SCL-90\nOverall", ["SCL-Overall"], C.ACC, 1),
         ("DSM×SCL\nDepr.", ["DSMxSCL-Depression"], C.ACC, 1),
         ("DSM×SCL\nAnx.", ["DSMxSCL-Anxiety"], C.ACC, 1),
-        ("Clinical\nOutcomes", ["MINI", "RESULT-total", "RESULT-Depression", "RESULT-Anxiety"], C.ACC, 1),
-        ("Emotion\nCls.", ["CREMA-D-emotion", "EmotionTalk-emotion", "IEMOCAP-emotion",
-                           "MER2023-emotion", "MER242526-emotion", "RAVDESS-emotion"], C.ACC, 1),
+        ("Emotion\nCls.", ["RAVDESS-emotion", "CREMA-D-emotion", "MER2023-emotion",
+                           "MER242526-emotion", "EmotionTalk-emotion", "IEMOCAP-emotion"], C.ACC, 1),
         ("Open-set\nRec.", ["MER242526-26openset"], C.F1, 1),
         ("Intensity\nReg.", ["CREMA-D-intensity", "MER2023-pos-intensity",
                              "MER242526-pos-intensity"], C.R2, 100),
