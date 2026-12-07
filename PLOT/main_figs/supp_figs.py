@@ -91,7 +91,7 @@ def style_pretrain_axes(ax, xlabel="Pretraining step (k)", ylabel="", title="", 
     if ylabel:
         ax.set_ylabel(ylabel, fontsize=5.8, labelpad=2.5)
     if title:
-        ax.set_title(title, fontsize=6.2, fontweight="bold", pad=4.0, loc="left", color="#1A1A1A")
+        ax.set_title(title, fontsize=6.0, fontweight="normal", pad=4.0, loc="left", color="#1A1A1A")
     ax.tick_params(axis="both", labelsize=5.2, length=2.2, width=0.55, pad=1.5)
 
 
@@ -258,9 +258,9 @@ def build_qualitative_cases():
     y_starts = [36, 392, 748, 1104]
 
     # Subtle column headers above Row 1
-    cv.text(350, 14, "Anatomical spatial query attention (Q1–Q4, 68-pt landmarks)", fontsize=5.6, weight="bold", color="#1A1A1A")
-    cv.text(946, 14, "Reading vocal dynamic range & active speech ratio", fontsize=5.6, weight="bold", color="#1A1A1A")
-    cv.text(1602, 14, "Temporal clip salience α₁…α₈ (labels = clip risk P)", fontsize=5.6, weight="bold", color="#1A1A1A")
+    cv.text(350, 14, "Anatomical spatial query attention (Q1–Q4, 68-pt landmarks)", fontsize=5.6, color="#1A1A1A")
+    cv.text(946, 14, "Reading vocal dynamic range & active speech ratio", fontsize=5.6, color="#1A1A1A")
+    cv.text(1602, 14, "Temporal clip salience α₁…α₈ (labels = clip risk P)", fontsize=5.6, color="#1A1A1A")
 
     last_im = None
     for ri, (letter, key, accent, tag) in enumerate(specs):
@@ -430,7 +430,7 @@ def build_behavioral_corr_shap():
         sp.set_edgecolor("#333333")
         sp.set_linewidth(0.6)
     ax_h.set_title("Participant-level Spearman ρ vs. continuous clinical severity",
-                   fontsize=5.6, fontweight="bold", color="#1A1A1A", pad=6.0)
+                   fontsize=5.8, fontweight="normal", color="#1A1A1A", pad=6.0)
     cax = cv.ax(838, 360, 858, 920)
     cb = cv.fig.colorbar(im, cax=cax)
     cb.outline.set_linewidth(0.5)
@@ -461,7 +461,7 @@ def build_behavioral_corr_shap():
     ax_s.set_yticks(y_f)
     ax_s.set_yticklabels([lbl_map[k] for k in mean_rank], fontsize=4.8, color="#1A1A1A")
     ax_s.set_xlabel("Mean |SHAP| contribution to log-odds (5-fold participant-grouped CV)", fontsize=5.1, labelpad=2.5)
-    ax_s.set_title("Top 12 explicit behavioral drivers (exact feature-level SHAP)", fontsize=5.6, fontweight="bold", color="#1A1A1A", pad=5.0)
+    ax_s.set_title("Top 12 explicit behavioral drivers (exact feature-level SHAP)", fontsize=5.8, fontweight="normal", color="#1A1A1A", pad=5.0)
     ax_s.tick_params(axis="x", labelsize=4.8, length=2.2)
     ax_s.tick_params(axis="y", length=0)
     _swatch_legend(ax_s, tasks_sh, ncol=1, fontsize=4.75, loc="lower right")
@@ -492,7 +492,7 @@ def build_behavioral_corr_shap():
     ax_f.set_yticklabels([pretty_geom.get(k, k) for k, _ in items_g], fontsize=4.45, color="#1A1A1A")
     ax_f.set_xlim(0.0, 0.96)
     ax_f.set_xlabel("Zero-shot Pearson r vs. 68-pt landmarks", fontsize=4.9, labelpad=2.5)
-    ax_f.set_title("16-dim FACS prior fidelity (17,530 clips)", fontsize=5.2, fontweight="bold", color="#1A1A1A", pad=4.0)
+    ax_f.set_title("16-dim FACS prior fidelity (17,530 clips)", fontsize=5.4, fontweight="normal", color="#1A1A1A", pad=4.0)
     ax_f.tick_params(axis="x", labelsize=4.7, length=2.2)
     ax_f.tick_params(axis="y", length=0)
 
@@ -519,7 +519,7 @@ def build_behavioral_corr_shap():
     ax_st.set_xlim(0.0, 1.18)
     ax_st.set_xticks([0.0, 0.25, 0.50, 0.75, 1.0])
     ax_st.set_xlabel("Split-half effect-size r (± s.d., 100×)", fontsize=4.9, labelpad=2.5)
-    ax_st.set_title("Attribution stability (50/50 splits)", fontsize=5.2, fontweight="bold", color="#1A1A1A", pad=4.0)
+    ax_st.set_title("Attribution stability (50/50 splits)", fontsize=5.4, fontweight="normal", color="#1A1A1A", pad=4.0)
     ax_st.tick_params(axis="x", labelsize=4.7, length=2.2)
     ax_st.tick_params(axis="y", length=0)
 

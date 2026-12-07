@@ -74,60 +74,77 @@ def _ord_metric(model: str, task: str) -> float:
 
 
 def _draw_panel_b_saliency(cv):
-    """MARS Fig. 2b-inspired 4-case de-identified clinical behavioral saliency comparison (real held-out cases)."""
+    """MARS Fig. 2b-faithful 2x4 real open-source RAVDESS faces + live FaVoR-VA 4-query attention overlay
+    with sleek right-side dark-slate anatomical query legend strip."""
+    demo = np.load(INTERP_DIR / "open_demo_assets.npz", allow_pickle=False)
     summary = json.loads((INTERP_DIR / "analysis_summary.json").read_text(encoding="utf-8"))
-    face68 = np.asarray(json.loads((INTERP_DIR / "mean_face68_patch7.json").read_text(encoding="utf-8"))["coords_68x2"])
-    cases = summary["case_studies"]
+    qc = summary["cohort_qc"]
+    reg = summary["spatial_attention"]["Overall Disorder"]["regional_mass"]
 
-    cv.text(1518, 16, "De-identified clinical behavioral saliency (held-out test sessions)",
-            fontsize=6.1, weight="bold", color="#1A1A1A")
-    specs = [
-        ("a_depression", "Major depression", GRP_COLORS["Depression"]),
-        ("b_anxiety", "Clinical anxiety", GRP_COLORS["Anxiety"]),
-        ("c_suicidal", "High suicidal risk", GRP_COLORS["Suicidal Ideation"]),
-        ("d_control", "Healthy control", GRP_COLORS["Healthy Control"]),
+    # 2 rows x 4 columns of crisp square photos (x: 904..1860, y: 18..366) + dark legend bar (x: 1868..2142)
+    cell = 166
+    gap = 8
+    x_start = 904
+    y_top, y_bot = 18, 18 + cell + gap
+
+    # Right dark-slate legend bar (exact MARS Fig. 2b visual signature!)
+    lx0, ly0, lx1, ly1 = x_start + 4 * cell + 3 * gap + 12, y_top, 2144, y_bot + cell
+    cv.px.add_patch(
+        C.Rectangle((lx0, ly0), lx1 - lx0, ly1 - ly0, fc="#595B5E", ec="none", zorder=1)
+    )
+    leg_items = [
+        ("#32CC6C", f"Q1 Upper / brow ({reg['Q1']['upper']*100:.0f}%)"),
+        ("#46D5C1", f"Q2 Mid / orbital ({reg['Q2']['center']*100:.0f}%)"),
+        ("#DF5951", f"Q3 Lower / mouth ({reg['Q3']['lower']*100:.0f}%)"),
+        ("#C4ABE9", f"Q4 Head posture ({reg['Q4']['border']*100:.0f}%)"),
     ]
-    xs = np.arange(1, 9)
-    col_w, gap_x = 276, 36
-    x_start = 906
-    for i, (key, title, clr) in enumerate(specs):
-        c = cases[key]
-        x0 = x_start + i * (col_w + gap_x)
-        # Top: Aggregated 4-query (Q1-Q3 facial focus) 7x7 anatomical attention map + real 68-pt wireframe
-        sp = np.asarray(c["spatial_attn_4x7x7"])[:3].mean(axis=0)
-        qax = cv.ax(x0 + 58, 72, x0 + col_w - 58, 224)
-        qax.imshow(sp / max(float(sp.max()), 1e-4), cmap=ATTN_CMAP, vmin=0.0, vmax=1.0,
-                   interpolation="bicubic", origin="upper", extent=(-0.5, 6.5, 6.5, -0.5))
-        draw_face68_wireframe(qax, face68, lw=0.52, color="#262626", alpha=0.82)
-        qax.set(xlim=(-0.5, 6.5), ylim=(6.5, -0.5), xticks=[], yticks=[])
-        for sp_line in qax.spines.values():
-            sp_line.set_edgecolor("#CCCCCC")
-            sp_line.set_linestyle("--")
-            sp_line.set_linewidth(0.55)
-        qax.set_title(f"{title} (P = {c['favor_va_prob']:.2f})", fontsize=4.85, fontweight="bold",
-                      color="#1A1A1A", pad=3.5)
+    cv.px.text(lx0 + 18, ly0 + 28, "FaVoR-VA spatial queries", fontsize=4.9, fontweight="bold",
+               color="white", ha="left", va="center", zorder=3)
+    for k, (col, txt) in enumerate(leg_items):
+        ry = ly0 + 70 + k * 48
+        cv.px.add_patch(C.Rectangle((lx0 + 18, ry - 11), 22, 22, fc=col, ec="none", zorder=3))
+        cv.px.text(lx0 + 50, ry, txt, fontsize=4.45, color="#F2F4F7", ha="left", va="center", zorder=3)
+    cv.px.plot([lx0 + 18, lx1 - 18], [ly0 + 266, ly0 + 266], color="#888A8E", lw=0.5, zorder=3)
+    cv.px.text(lx0 + 18, ly0 + 292, f"Query overlap: {qc['spatial_query_mean_offdiag_sq']:.3f}",
+               fontsize=4.35, color="#E2E5E9", ha="left", va="center", zorder=3)
+    cv.px.text(lx0 + 18, ly0 + 318, f"Zero-shot FACS r: {qc['face_geom_pred_r_mean']:.2f}",
+               fontsize=4.35, color="#E2E5E9", ha="left", va="center", zorder=3)
 
-        # Bottom: 8-clip temporal MIL salience weights with crisp MARS black outline
-        max_ax = cv.ax(x0 + 36, 244, x0 + col_w - 10, 344)
-        for s_name in ("top", "right"):
-            max_ax.spines[s_name].set_visible(False)
-        for s_name in ("left", "bottom"):
-            max_ax.spines[s_name].set_linewidth(0.55)
-            max_ax.spines[s_name].set_color("#222222")
-        sal = np.asarray(c["clip_salience"])
-        max_ax.bar(xs, sal, width=0.62, color=clr, ec="#222222", lw=0.4, zorder=3)
-        max_ax.axhline(0.125, color="#888888", lw=0.55, ls=(0, (3, 2)), zorder=2)
-        max_ax.set_ylim(0.0, max(0.28, float(sal.max()) + 0.04))
-        max_ax.set_yticks([0.0, 0.15, 0.30] if float(sal.max()) > 0.24 else [0.0, 0.12, 0.24])
-        max_ax.set_xticks(xs)
-        max_ax.set_xticklabels([f"c{k}" for k in xs], fontsize=4.2)
-        max_ax.tick_params(axis="both", labelsize=4.2, length=1.8, width=0.5, pad=1.2)
+    # 4 real RAVDESS clips (Happy, Sad, Angry, Fearful)
+    for i in range(4):
+        name = str(demo["names"][i])
+        img = demo["peak_frames"][i]
+        sp = demo["attn_4x7x7"][i]
+        x0 = x_start + i * (cell + gap)
+
+        # Row 1: Raw studio open-source expressive face
+        ax_top = cv.ax(x0, y_top, x0 + cell, y_top + cell)
+        ax_top.imshow(img)
+        ax_top.axis("off")
         if i == 0:
-            max_ax.set_ylabel("MIL αᵢ", fontsize=4.7, labelpad=1.8)
-        scl_s = f"SCL {c['scl_total']:.0f}" if c["scl_total"] is not None else ""
-        mini_s = f"MINI {c['mini_score']:.0f}" if c["mini_score"] is not None else ""
-        cv.text(x0 + col_w / 2 + 12, 392, f"{c['anon_id']} · {scl_s} · {mini_s}",
-                fontsize=4.25, color="#555555")
+            ax_top.text(0.05, 0.06, "Input", transform=ax_top.transAxes, fontsize=4.7,
+                        color="white", fontweight="bold", ha="left", va="bottom",
+                        bbox=dict(boxstyle="square,pad=0.14", fc="#222222", ec="none", alpha=0.65))
+
+        # Row 2: Live FaVoR-VA 4-query spatial attention smoothly blended onto real face
+        ax_bot = cv.ax(x0, y_bot, x0 + cell, y_bot + cell)
+        ax_bot.imshow(img)
+        q1 = sp[0] / max(float(sp[0].max()), 1e-5)
+        q2 = sp[1] / max(float(sp[1].max()), 1e-5)
+        q3 = sp[2] / max(float(sp[2].max()), 1e-5)
+        # Clean MARS-style semi-transparent anatomical color blend (Q1 green, Q2 teal, Q3 crimson)
+        ov = np.zeros((7, 7, 4), dtype=np.float32)
+        ov[..., 0] = np.clip(q3 * 0.90 + q1 * 0.16, 0, 1)
+        ov[..., 1] = np.clip(q1 * 0.84 + q2 * 0.72 + q3 * 0.18, 0, 1)
+        ov[..., 2] = np.clip(q2 * 0.85 + q3 * 0.20, 0, 1)
+        ov[..., 3] = np.clip(np.maximum.reduce([q1, q2, q3]) * 0.60, 0, 0.62)
+        ax_bot.imshow(ov, interpolation="bicubic", extent=(0, 224, 224, 0))
+        ax_bot.axis("off")
+        if i == 0:
+            ax_bot.text(0.05, 0.06, "FaVoR-VA", transform=ax_bot.transAxes, fontsize=4.7,
+                        color="white", fontweight="bold", ha="left", va="bottom",
+                        bbox=dict(boxstyle="square,pad=0.14", fc="#222222", ec="none", alpha=0.65))
+        cv.text(x0 + cell / 2, y_bot + cell + 19, f"RAVDESS ({name})", fontsize=5.1, color="#1A1A1A")
 
 
 def main():
