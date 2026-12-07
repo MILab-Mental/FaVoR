@@ -72,6 +72,9 @@ FULL_ALIAS = {
     "WavJEPA (Domain Adaption)": "WavJEPA (DA)",
     "CAV-MAE Scale++": "CAV-MAE S++",
     "CAV-MAE Scale++ (Domain Adaption)": "CAV-MAE (DA)",
+    "FaVoR (V)": "FaVoR-V",
+    "FaVoR (A)": "FaVoR-A",
+    "FaVoR (VA)": "FaVoR-VA",
 }
 
 
@@ -473,18 +476,19 @@ def draw_scatter_panel(ax, models, task_scores: dict[str, list[float]], title: s
             means.append(np.nan)
             tops.append(lo)
             continue
-        jitter = rng.uniform(-0.16, 0.16, size=len(ys))
+        jitter = rng.uniform(-0.14, 0.14, size=len(ys))
         ax.scatter(np.full_like(ys, i) + jitter, ys, s=dot_s, color=pal[m],
-                   edgecolors=darken(pal[m], 0.78), linewidths=0.28, alpha=0.88, zorder=3)
+                   edgecolors=darken(pal[m], 0.72), linewidths=0.28, alpha=0.66, zorder=2)
         mu = float(np.mean(ys))
         se = float(np.std(ys, ddof=1) / np.sqrt(len(ys))) if len(ys) > 1 else 0.0
-        ax.plot([i - 0.28, i + 0.28], [mu, mu], color="#1A1A1A", lw=0.90, zorder=5)
-        ax.errorbar(i, mu, yerr=se, fmt="none", ecolor="#1A1A1A", elinewidth=0.60,
-                    capsize=1.5, capthick=0.60, zorder=4)
+        ax.plot([i - 0.28, i + 0.28], [mu, mu], color="#1A1A1A", lw=0.95, zorder=5)
+        ax.errorbar(i, mu, yerr=se, fmt="none", ecolor="#1A1A1A", elinewidth=0.62,
+                    capsize=1.5, capthick=0.62, zorder=4)
         top_y = max(mu + se, float(np.max(ys)))
-        ax.text(i, mu + se + (hi - lo) * 0.025, f"{mu:.1f}" if compact else f"{mu:.2f}",
+        ax.text(i, mu + se + (hi - lo) * 0.028, f"{mu:.1f}" if compact else f"{mu:.2f}",
                 rotation=90, ha="center", va="bottom",
-                fontsize=val_fs, weight="bold", color="#1A1A1A", zorder=6)
+                fontsize=val_fs, weight="bold", color="#1A1A1A", zorder=8,
+                bbox=dict(boxstyle="square,pad=0.05", fc="white", ec="none", alpha=0.84))
         means.append(mu)
         tops.append(top_y)
 
@@ -493,7 +497,7 @@ def draw_scatter_panel(ax, models, task_scores: dict[str, list[float]], title: s
     if base_idx and np.isfinite(p_val) and p_val < 0.05:
         best_b = max(base_idx, key=lambda i: means[i])
         fav_i = len(models) - 1
-        by = hi - (hi - lo) * 0.08
+        by = hi - (hi - lo) * 0.105
         sig_bracket(ax, best_b, fav_i, by, (hi - lo) * 0.022, p_val, fontsize=4.3 if compact else 4.8)
 
     ax.set(xlim=(-0.6, len(models) - 0.4))
@@ -538,9 +542,10 @@ def draw_roc_panel(ax, task: str, models, palette=None, alias=None):
         fps = np.concatenate(([0.0], np.arange(1, len(y_s) + 1, dtype=np.float64) - np.cumsum(y_s, dtype=np.float64)))
         tpr, fpr = tps / pos, fps / neg
         is_fav = (m == FAVOR)
-        lw = 1.45 if is_fav else 0.65
-        alpha = 1.0 if is_fav else 0.78
-        z = 10 if is_fav else 3
+        is_key = m in ("V-JEPA 2", "AV-HuBERT", "Emotion2Vec", "FaVoR (V)", "FaVoR (A)")
+        lw = 1.65 if is_fav else (0.78 if is_key else 0.55)
+        alpha = 1.0 if is_fav else (0.78 if is_key else 0.56)
+        z = 12 if is_fav else (5 if is_key else 3)
         (line,) = ax.plot(fpr, tpr, color=pal[m], lw=lw, alpha=alpha, zorder=z)
         pt, lo, hi, _ = boot_metric(m, task, "auc_ovr_macro", scale=1.0)
         lbl = f"{short(m, alias)} (AUC={pt:.3f}, 95% CI: {lo:.3f}–{hi:.3f})"
@@ -553,11 +558,14 @@ def draw_roc_panel(ax, task: str, models, palette=None, alias=None):
     ax.tick_params(labelsize=5.0)
     ax.set_xlabel("False positive rate", fontsize=5.6, labelpad=2.5)
     ax.set_ylabel("True positive rate", fontsize=5.6, labelpad=2.5)
-    # Compact in-plot legend showing top 6 baselines + FaVoR family (clean, never overlaps curve!)
     if legend_handles:
-        ax.legend(legend_handles, legend_labels, loc="lower right", fontsize=3.45,
-                  handlelength=1.1, handletextpad=0.35, labelspacing=0.18,
-                  frameon=True, facecolor="white", framealpha=0.88, edgecolor="none")
+        leg = ax.legend(legend_handles, legend_labels, loc="lower right", fontsize=3.5,
+                        handlelength=1.15, handletextpad=0.35, labelspacing=0.17,
+                        frameon=True, facecolor="white", framealpha=0.90, edgecolor="none")
+        for txt in leg.get_texts():
+            if txt.get_text().startswith("FaVoR-VA"):
+                txt.set_fontweight("bold")
+                txt.set_color("#B83830")
 
 
 def _tickfmt(step):

@@ -249,8 +249,9 @@ def draw_panel_f_full(cv):
             cv.px.add_patch(Rectangle((x0, ny0), x1 - x0, ny1 - ny0, fc="none", ec="#333333", lw=0.5, zorder=3.2))
             ym = (ny0 + ny1) / 2
             if c == 0:
-                cv.text(x1 - 3, ym, str(cnt), ha="right", fontsize=3.8, zorder=4)
-                cv.text(x1 + 5, ym, name, ha="left", fontsize=4.1, zorder=4)
+                fs_c0 = 3.55 if (ny1 - ny0) < 16 else 4.0
+                cv.text(x1 - 3, ym, str(cnt), ha="right", fontsize=3.55 if (ny1 - ny0) < 16 else 3.8, zorder=4)
+                cv.text(x1 + 5, ym, name, ha="left", fontsize=fs_c0, zorder=4)
             elif c == 1:
                 cv.text((x0 + x1) / 2, ym, str(cnt), fontsize=4.2, zorder=4)
                 cv.text(x1 + 5, ym, name, ha="left", fontsize=4.4, zorder=4)

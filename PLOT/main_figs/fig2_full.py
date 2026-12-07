@@ -1,7 +1,12 @@
-"""Fig. 2 (Full) - a/b schematics, c/d full 13-Mental & 15-Emotion radars, e/f/g scatters, h 3x5 bars."""
+"""Fig. 2 (Full) - a/b clinical MIL & real de-identified saliency cases, c/d radars, e/f/g scatters, h 3x5 bars."""
+import json
+from pathlib import Path
 import numpy as np
 import common as C
+from fig4_full import ATTN_CMAP, GRP_COLORS, draw_face68_wireframe
 import schematics as S
+
+INTERP_DIR = Path(__file__).resolve().parents[2] / "OUTPUT/interpretability"
 
 # Panel c: ALL 13 clinical Mental Core tasks (AUC-ROC %)
 MENTAL_13 = [
@@ -68,15 +73,72 @@ def _ord_metric(model: str, task: str) -> float:
     return C.value(model, task, C.ACC)
 
 
+def _draw_panel_b_saliency(cv):
+    """MARS Fig. 2b-inspired 4-case de-identified clinical behavioral saliency comparison (real held-out cases)."""
+    summary = json.loads((INTERP_DIR / "analysis_summary.json").read_text(encoding="utf-8"))
+    face68 = np.asarray(json.loads((INTERP_DIR / "mean_face68_patch7.json").read_text(encoding="utf-8"))["coords_68x2"])
+    cases = summary["case_studies"]
+
+    cv.text(1518, 16, "De-identified clinical behavioral saliency (held-out test sessions)",
+            fontsize=6.1, weight="bold", color="#1A1A1A")
+    specs = [
+        ("a_depression", "Major depression", GRP_COLORS["Depression"]),
+        ("b_anxiety", "Clinical anxiety", GRP_COLORS["Anxiety"]),
+        ("c_suicidal", "High suicidal risk", GRP_COLORS["Suicidal Ideation"]),
+        ("d_control", "Healthy control", GRP_COLORS["Healthy Control"]),
+    ]
+    xs = np.arange(1, 9)
+    col_w, gap_x = 276, 36
+    x_start = 906
+    for i, (key, title, clr) in enumerate(specs):
+        c = cases[key]
+        x0 = x_start + i * (col_w + gap_x)
+        # Top: Aggregated 4-query (Q1-Q3 facial focus) 7x7 anatomical attention map + real 68-pt wireframe
+        sp = np.asarray(c["spatial_attn_4x7x7"])[:3].mean(axis=0)
+        qax = cv.ax(x0 + 58, 72, x0 + col_w - 58, 224)
+        qax.imshow(sp / max(float(sp.max()), 1e-4), cmap=ATTN_CMAP, vmin=0.0, vmax=1.0,
+                   interpolation="bicubic", origin="upper", extent=(-0.5, 6.5, 6.5, -0.5))
+        draw_face68_wireframe(qax, face68, lw=0.52, color="#262626", alpha=0.82)
+        qax.set(xlim=(-0.5, 6.5), ylim=(6.5, -0.5), xticks=[], yticks=[])
+        for sp_line in qax.spines.values():
+            sp_line.set_edgecolor("#CCCCCC")
+            sp_line.set_linestyle("--")
+            sp_line.set_linewidth(0.55)
+        qax.set_title(f"{title} (P = {c['favor_va_prob']:.2f})", fontsize=4.85, fontweight="bold",
+                      color="#1A1A1A", pad=3.5)
+
+        # Bottom: 8-clip temporal MIL salience weights with crisp MARS black outline
+        max_ax = cv.ax(x0 + 36, 244, x0 + col_w - 10, 344)
+        for s_name in ("top", "right"):
+            max_ax.spines[s_name].set_visible(False)
+        for s_name in ("left", "bottom"):
+            max_ax.spines[s_name].set_linewidth(0.55)
+            max_ax.spines[s_name].set_color("#222222")
+        sal = np.asarray(c["clip_salience"])
+        max_ax.bar(xs, sal, width=0.62, color=clr, ec="#222222", lw=0.4, zorder=3)
+        max_ax.axhline(0.125, color="#888888", lw=0.55, ls=(0, (3, 2)), zorder=2)
+        max_ax.set_ylim(0.0, max(0.28, float(sal.max()) + 0.04))
+        max_ax.set_yticks([0.0, 0.15, 0.30] if float(sal.max()) > 0.24 else [0.0, 0.12, 0.24])
+        max_ax.set_xticks(xs)
+        max_ax.set_xticklabels([f"c{k}" for k in xs], fontsize=4.2)
+        max_ax.tick_params(axis="both", labelsize=4.2, length=1.8, width=0.5, pad=1.2)
+        if i == 0:
+            max_ax.set_ylabel("MIL αᵢ", fontsize=4.7, labelpad=1.8)
+        scl_s = f"SCL {c['scl_total']:.0f}" if c["scl_total"] is not None else ""
+        mini_s = f"MINI {c['mini_score']:.0f}" if c["mini_score"] is not None else ""
+        cv.text(x0 + col_w / 2 + 12, 392, f"{c['anon_id']} · {scl_s} · {mini_s}",
+                fontsize=4.25, color="#555555")
+
+
 def main():
     cv = C.Canvas(2166, 2635, width_mm=180)
     for ch, x, y in [("a", 2, 4), ("b", 862, 4), ("c", 2, 418), ("d", 1092, 418),
                      ("e", 2, 1180), ("f", 726, 1180), ("g", 1450, 1180), ("h", 2, 1712)]:
         cv.label(ch, x, y)
 
-    # Row 1 (a, b): clean Instance-8 MIL schematic & open slot for qualitative clinical saliency frames
+    # Row 1 (a, b): MARS-style MIL workflow & real 4-case de-identified clinical saliency
     S.draw_fig2_panel_a(cv)
-    cv.placeholder(903, 22, 2135, 396, "Clinical interview qualitative attention & saliency frames\n(reserved for de-identified clinical samples)", r=14)
+    _draw_panel_b_saliency(cv)
 
     # Row 2 (c, d): 50/50 split — 13 Mental Core radar (AUC %) & 15 Emotion/Ordinary radar
     cv.text(542, 434, "Mental-health core tasks (13 tasks, AUC %)", fontsize=6.4, weight="bold")

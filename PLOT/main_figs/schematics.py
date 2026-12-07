@@ -1,41 +1,76 @@
-"""Ultra-clean, low-text, icon/shape-driven FaVoR schematics aligned with OUTPUT/figs/本地素材
-and highlighting all 4 core innovations of FaVoR-VA (v2_p2_30k).
+"""MARS / Nature Medicine-aligned academic schematics for FaVoR main figures (Figs. 1, 2, 3, 5).
+
+Replaces cartoon icons/gauges/heavy card borders with:
+  - Real 68-point clinical cohort median anatomical facial wireframe (mean_face68_patch7.json)
+  - MARS Fig. 2a/3a/5 signature tapered trapezoid neural-network encoder blocks
+  - Calibrated clinical risk-probability bars & 2D Valence–Arousal affective circumplex
+  - Unified common.py STACK_COLORS / REF_COLORS muted scientific palette on clean white ground
 """
 from __future__ import annotations
 
+from functools import lru_cache
+import json
 from pathlib import Path
 
 import numpy as np
-from matplotlib.patches import Arc, Circle, Ellipse, FancyArrowPatch, FancyBboxPatch, Rectangle
+from matplotlib.patches import Arc, Circle, Ellipse, FancyArrowPatch, FancyBboxPatch, Polygon, Rectangle
 from PIL import Image
 
 import common as C
 
-ELEM_DIR = C.OUT_DIR / "元素"
 LOCAL_MAT = C.ROOT / "OUTPUT/figs/本地素材/素材"
+FACE68_JSON = C.ROOT / "OUTPUT/interpretability/mean_face68_patch7.json"
 
-# Exact FaVoR palette from user's Fig1.pptx / Fig2.pptx
+# Unified academic palette harmonizing common.py STACK_COLORS / REF_COLORS with MARS soft tints
 PAL = dict(
-    green_bg="#D9EFE2", green_ec="#6EB288", green_dk="#3A8057",    # FaVoR-V / Global
-    orange_bg="#FDE2C4", orange_ec="#E89B4C", orange_dk="#C4711E", # FaVoR-A
-    pink_bg="#FAD9E8", pink_ec="#E076A8", pink_dk="#C0437D",       # FaVoR / V-A Adapter
-    purple_bg="#E8DDF6", purple_ec="#9B7EC8", purple_dk="#6C4FA0", # Local Views / MIL
-    blue_bg="#E2E6F5", blue_ec="#8690C2", blue_dk="#4C5896",       # EMA / SIGReg / Wave
-    teal_bg="#DDF2F2", teal_ec="#5BA8A8", teal_dk="#2B7A7A",       # Physical Priors
-    amber_bg="#FFF3D6", amber_ec="#DFB256", amber_dk="#9E7018",    # Anchor / Sampling
-    gray_bg="#F8F9FB", gray_ec="#D2D6DC", mask_gray="#9BA3AF",
-    ink="#1F2937", sub="#525B68", arrow="#2B3440",
+    # Soft MARS-style module fills (no harsh saturated strokes!)
+    peach_bg="#F6D5C8", peach_ec="#D99882", peach_dk="#B84B3E",    # MARS signature encoder peach/coral
+    coral_bg="#FCE4E2", coral_ec="#DF5951", coral_dk="#B83830",    # FaVoR-VA crimson tint
+    blue_bg="#DCECF4", blue_ec="#528FAD", blue_dk="#2C6582",       # Video / Global / Steel blue (STACK_COLORS[0])
+    sky_bg="#EBF5FA", sky_ec="#72BCD5", sky_dk="#3A7E99",          # Light steel blue (STACK_COLORS[1])
+    amber_bg="#FFF1D6", amber_ec="#EF8A47", amber_dk="#B85D1E",    # Audio / Warm orange (STACK_COLORS[5])
+    cream_bg="#FDF8EB", cream_ec="#D9B25F", cream_dk="#8F6919",    # Anchor / Sampling (STACK_COLORS[3-4])
+    teal_bg="#E2F4F2", teal_ec="#46B8A8", teal_dk="#237A6E",       # Physical Priors (REF_COLORS[5])
+    lav_bg="#EFE8FA", lav_ec="#9B82C9", lav_dk="#644A94",          # Local Views / MIL (REF_COLORS[7])
+    zone_blue="#F2F7FB", zone_cream="#FBF8F0", zone_teal="#F2FAF9", zone_rose="#FDF5F4",
+    mask_gray="#9AA3AE",
+    ink="#1A1A1A", sub="#555555", arrow="#4A4A4A", border="#D2D6DC",
 )
 
+_FACE68_POLYLINES = [
+    (list(range(0, 17)), False),
+    (list(range(17, 22)), False),
+    (list(range(22, 27)), False),
+    (list(range(27, 31)), False),
+    (list(range(31, 36)), False),
+    (list(range(36, 42)), True),
+    (list(range(42, 48)), True),
+    (list(range(48, 60)), True),
+    (list(range(60, 68)), True),
+]
 
-def _rbox(ax, x, y, w, h, fc, ec, r=10, lw=1.0, ls="-", z=2):
+
+@lru_cache(maxsize=1)
+def _load_face68_unit() -> np.ndarray:
+    """Return normalized [68, 2] facial coordinates in [0.12, 0.88] x [0.14, 0.88]."""
+    if FACE68_JSON.exists():
+        pts = np.asarray(json.loads(FACE68_JSON.read_text(encoding="utf-8"))["coords_68x2"], dtype=float)
+        # Convert from 7x7 patch grid (-0.5..6.5) to [0, 1] box
+        return (pts + 0.5) / 7.0
+    # Fallback synthetic landmarks if file absent
+    t = np.linspace(0, np.pi, 17)
+    jaw = np.column_stack([0.5 - 0.34 * np.cos(t), 0.45 + 0.38 * np.sin(t)])
+    return np.tile(jaw[:1], (68, 1))
+
+
+def _rbox(ax, x, y, w, h, fc, ec="none", r=8, lw=0.75, ls="-", z=2):
     p = FancyBboxPatch((x + r, y + r), max(1, w - 2 * r), max(1, h - 2 * r),
                        boxstyle=f"round,pad={r}", fc=fc, ec=ec, lw=lw, ls=ls, zorder=z)
     ax.add_patch(p)
     return p
 
 
-def _arrow(ax, x0, y0, x1, y1, color=None, lw=1.15, ls="-", rad=0.0, scale=8.5, z=6):
+def _arrow(ax, x0, y0, x1, y1, color=None, lw=1.05, ls="-", rad=0.0, scale=7.8, z=6):
     arr = FancyArrowPatch((x0, y0), (x1, y1),
                           connectionstyle=f"arc3,rad={rad}",
                           arrowstyle="-|>,head_length=0.52,head_width=0.30",
@@ -45,146 +80,196 @@ def _arrow(ax, x0, y0, x1, y1, color=None, lw=1.15, ls="-", rad=0.0, scale=8.5, 
     return arr
 
 
-def _net_box(ax, x, y, w, h, fc, ec, label, fs=6.4, r=12, z=3, sub=None):
-    """User's signature encoder box: pastel rounded rect + subtle 3-layer neural-net watermark + bold title."""
-    _rbox(ax, x, y, w, h, fc, ec, r=r, lw=1.05, z=z)
-    layers = [3, 4, 3]
-    xs = [x + w * f for f in (0.20, 0.50, 0.80)]
+def _trapezoid_net(ax, x, y, w, h, fc, node_c1="#DF5951", node_c2="#EF8A47",
+                   label="", sub=None, fs=6.0, taper=0.14, direction="right", z=3, ec="none"):
+    """MARS Fig. 2a/3a/5 signature flat tapered trapezoid neural encoder with internal node graph."""
+    if direction == "right":
+        verts = [(x, y), (x + w, y + h * taper), (x + w, y + h * (1 - taper)), (x, y + h)]
+        n_layers = [5, 4, 3]
+        xs = [x + w * 0.16, x + w * 0.50, x + w * 0.84]
+    elif direction == "left":
+        verts = [(x, y + h * taper), (x + w, y), (x + w, y + h), (x, y + h * (1 - taper))]
+        n_layers = [3, 4, 5]
+        xs = [x + w * 0.16, x + w * 0.50, x + w * 0.84]
+    else:  # vertical hourglass / bottleneck
+        verts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+        n_layers = [4, 3, 4]
+        xs = [x + w * 0.22, x + w * 0.50, x + w * 0.78]
+
+    ax.add_patch(Polygon(verts, closed=True, fc=fc, ec=ec, lw=0.65 if ec != "none" else 0.0, zorder=z))
+
+    # Draw subtle MARS-style neural-net nodes & connections
     pts = []
-    for lx, n in zip(xs, layers):
-        ys = np.linspace(y + h * 0.22, y + h * 0.78, n)
+    for li, (lx, n) in enumerate(zip(xs, n_layers)):
+        frac = (lx - x) / max(w, 1e-6)
+        pad = h * (0.14 + (taper * frac if direction == "right" else taper * (1 - frac)))
+        ys = np.linspace(y + pad, y + h - pad, n)
         pts.append([(lx, ly) for ly in ys])
     for l0, l1 in zip(pts[:-1], pts[1:]):
         for p0 in l0:
             for p1 in l1:
-                ax.plot([p0[0], p1[0]], [p0[1], p1[1]], color=ec, lw=0.45, alpha=0.45, zorder=z + 0.5)
-    rad = min(w, h) * 0.052
-    for layer in pts:
+                ax.plot([p0[0], p1[0]], [p0[1], p1[1]], color="#777777", lw=0.38, alpha=0.34, zorder=z + 0.4)
+    rad = min(w, h) * 0.042
+    col_seq = [node_c1, "#9BA8B4", node_c2]
+    for li, layer in enumerate(pts):
         for px, py in layer:
-            ax.add_patch(Circle((px, py), rad, fc="white", ec=ec, lw=0.55, alpha=0.72, zorder=z + 1))
-    if sub:
-        ax.text(x + w / 2, y + h * 0.41, label, ha="center", va="center",
-                fontsize=fs, weight="bold", color=PAL["ink"], zorder=z + 2)
-        ax.text(x + w / 2, y + h * 0.72, sub, ha="center", va="center",
-                fontsize=fs * 0.66, color=PAL["sub"], zorder=z + 2)
-    else:
-        ax.text(x + w / 2, y + h / 2, label, ha="center", va="center",
-                fontsize=fs, weight="bold", color=PAL["ink"], zorder=z + 2)
+            ax.add_patch(Circle((px, py), rad, fc=col_seq[li], ec="white", lw=0.35, alpha=0.82, zorder=z + 0.8))
+
+    if label:
+        if sub:
+            ax.text(x + w / 2, y + h + 13, label, ha="center", va="top",
+                    fontsize=fs, weight="bold", color=PAL["ink"], zorder=z + 2)
+            ax.text(x + w / 2, y + h + 29, sub, ha="center", va="top",
+                    fontsize=fs * 0.76, color=PAL["sub"], zorder=z + 2)
+        else:
+            ax.text(x + w / 2, y + h + 13, label, ha="center", va="top",
+                    fontsize=fs, weight="bold", color=PAL["ink"], zorder=z + 2)
 
 
-def _token_bar(ax, x, y, w, h, n_seg, fc, ec="#444444", masked=(), lw=0.55, z=4):
-    """Vertical segmented token vector bar (with optional gray masked slots like Fig2 Page 6)."""
+def _token_bar(ax, x, y, w, h, n_seg, fc, ec="#333333", masked=(), lw=0.45, z=4):
+    """Crisp segmented latent token bar (with optional gray masked spans)."""
     sh = h / n_seg
     for i in range(n_seg):
         c = PAL["mask_gray"] if i in masked else fc
         ax.add_patch(Rectangle((x, y + i * sh), w, sh, fc=c, ec=ec, lw=lw, zorder=z))
 
 
-def _wave(ax, x, y, w, h, color="#3B74B4", mask=None, vad=False, lw=0.85, z=4):
-    xs = np.linspace(x, x + w, 90)
-    t = np.linspace(0, 7 * np.pi, 90)
-    env = np.sin(np.linspace(0, np.pi, 90)) ** 0.7 * (0.45 + 0.55 * np.abs(np.sin(2.3 * t)))
-    ys = y + h / 2 + (h * 0.42) * env * np.sin(3.2 * t)
+def _wave(ax, x, y, w, h, color="#528FAD", mask=None, vad=False, lw=0.80, z=4):
+    xs = np.linspace(x, x + w, 96)
+    t = np.linspace(0, 7 * np.pi, 96)
+    env = np.sin(np.linspace(0, np.pi, 96)) ** 0.7 * (0.45 + 0.55 * np.abs(np.sin(2.3 * t)))
+    ys = y + h / 2 + (h * 0.40) * env * np.sin(3.2 * t)
+    ax.plot([x, x + w], [y + h / 2, y + h / 2], color="#D0D5DD", lw=0.4, zorder=z - 1)
     if vad:
-        # Highlight high-energy speech windows (VAD)
-        for v0, v1 in [(0.12, 0.36), (0.58, 0.86)]:
-            ax.add_patch(Rectangle((x + w * v0, y), w * (v1 - v0), h,
-                                   fc="#FFE0B2", ec="none", alpha=0.65, zorder=z - 0.5))
+        for v0, v1 in [(0.12, 0.37), (0.56, 0.86)]:
+            ax.add_patch(Rectangle((x + w * v0, y + h * 0.06), w * (v1 - v0), h * 0.88,
+                                   fc="#FFE6B7", ec="none", alpha=0.72, zorder=z - 0.5))
     ax.plot(xs, ys, color=color, lw=lw, zorder=z)
     if mask:
         for m0, m1 in mask:
-            ax.add_patch(Rectangle((x + w * m0, y), w * (m1 - m0), h,
-                                   fc=PAL["mask_gray"], ec="none", alpha=0.62, zorder=z + 1))
+            ax.add_patch(Rectangle((x + w * m0, y + h * 0.04), w * (m1 - m0), h * 0.92,
+                                   fc=PAL["mask_gray"], ec="none", alpha=0.58, zorder=z + 1))
 
 
-def _frame_stack(ax, x, y, w, h, n=3, fc="#F8EDE8", ec="#555555", mask_quad=False, landmarks=False, gauss=False, z=3):
-    """Stacked video frames icon with optional mask, facial landmarks, or 2D Gaussian focus blobs."""
-    step = min(w, h) * 0.10
+def _frame_stack(ax, x, y, w, h, n=3, fc="#FFFFFF", ec="#444444",
+                 mask_quad=False, landmarks=False, gauss=False, z=3):
+    """Academic stacked video frames containing real 68-point clinical cohort facial wireframe."""
+    step = min(w, h) * 0.09
     fw, fh = w - (n - 1) * step, h - (n - 1) * step
     for i in range(n - 1, -1, -1):
         fx, fy = x + i * step, y + i * step
-        ax.add_patch(Rectangle((fx, fy), fw, fh, fc=fc if i == 0 else "#FFFFFF",
-                               ec=ec, lw=0.72, zorder=z + (n - i) * 0.2))
-    cx, cy = x + fw / 2, y + fh * 0.47
-    r = min(fw, fh) * 0.27
-    ax.add_patch(Circle((cx, cy), r, fc="#F4C7B2", ec="#8B6B5C", lw=0.55, zorder=z + 1.5))
-    ax.add_patch(Arc((cx, y + fh * 0.92), r * 2.3, r * 1.3, angle=0, theta1=180, theta2=360,
-                     color="#6C8AA8", lw=1.1, zorder=z + 1.5))
-    for dx in (-r * 0.34, r * 0.34):
-        ax.add_patch(Circle((cx + dx, cy - r * 0.12), r * 0.095, fc="#333333", ec="none", zorder=z + 2))
-    if mask_quad:
-        ax.add_patch(Rectangle((x + fw * 0.48, y + fh * 0.12), fw * 0.42, fh * 0.38,
-                               fc=PAL["mask_gray"], ec="none", alpha=0.78, zorder=z + 2.5))
-    if landmarks:
-        # Facial geometry dots (eyes, nose, mouth contour)
-        pts = [(cx - r * 0.45, cy - r * 0.20), (cx + r * 0.45, cy - r * 0.20),
-               (cx, cy + r * 0.05), (cx - r * 0.32, cy + r * 0.42),
-               (cx, cy + r * 0.48), (cx + r * 0.32, cy + r * 0.42),
-               (cx - r * 0.72, cy + r * 0.10), (cx + r * 0.72, cy + r * 0.10)]
-        ax.scatter([p[0] for p in pts], [p[1] for p in pts], s=4.5, c=PAL["teal_dk"], zorder=z + 3)
+        ax.add_patch(Rectangle((fx, fy), fw, fh, fc=fc if i == 0 else "#F5F7FA",
+                               ec=ec, lw=0.60, zorder=z + (n - i) * 0.2))
+
+    # Draw real 68-pt anatomical wireframe inside front frame (x..x+fw, y..y+fh)
+    u68 = _load_face68_unit()
+    px = x + u68[:, 0] * fw
+    py = y + u68[:, 1] * fh
+
     if gauss:
-        # 2D Gaussian spatial bias ellipses on eyes & mouth
-        for gx, gy, gw, gh, col in [(cx - r * 0.38, cy - r * 0.15, r * 0.75, r * 0.45, "#52A87A"),
-                                    (cx + r * 0.38, cy - r * 0.15, r * 0.75, r * 0.45, "#4A8EC4"),
-                                    (cx, cy + r * 0.42, r * 0.95, r * 0.45, "#E06A9A")]:
-            ax.add_patch(Ellipse((gx, gy), gw, gh, fc=col, ec="none", alpha=0.40, zorder=z + 2.6))
+        # Soft warm attention ellipses aligned to real Q1 brow, Q2 mid-face, Q3 mouth
+        brow_c = (float(px[17:27].mean()), float(py[17:27].mean()))
+        mid_c = (float(px[36:48].mean()), float(py[36:48].mean()) + fh * 0.04)
+        mouth_c = (float(px[48:68].mean()), float(py[48:68].mean()))
+        for (gx, gy), gw, gh, col in [
+            (brow_c, fw * 0.58, fh * 0.22, "#EF8A47"),
+            (mid_c, fw * 0.54, fh * 0.24, "#FFD06F"),
+            (mouth_c, fw * 0.34, fh * 0.20, "#DF5951"),
+        ]:
+            ax.add_patch(Ellipse((gx, gy), gw, gh, fc=col, ec="none", alpha=0.45, zorder=z + 1.2))
+
+    lw_f = max(0.32, min(0.62, fw / 135.0))
+    for idxs, closed in _FACE68_POLYLINES:
+        sel = idxs + ([idxs[0]] if closed else [])
+        ax.plot(px[sel], py[sel], color="#2B2B2B", lw=lw_f, alpha=0.82, zorder=z + 1.8)
+
+    if landmarks:
+        ax.scatter(px, py, s=max(1.2, fw / 34.0), c=PAL["teal_dk"], alpha=0.92, zorder=z + 2.4, linewidths=0)
+        # Subtle IOD & mouth-aperture geometry lines
+        ax.plot([px[36], px[45]], [py[36], py[45]], color=PAL["coral_ec"], lw=0.55, ls="--", zorder=z + 2.2)
+        ax.plot([px[48], px[54]], [py[48], py[54]], color=PAL["blue_ec"], lw=0.55, ls="--", zorder=z + 2.2)
+
+    if mask_quad:
+        ax.add_patch(Rectangle((x + fw * 0.46, y + fh * 0.14), fw * 0.42, fh * 0.38,
+                               fc=PAL["mask_gray"], ec="none", alpha=0.72, zorder=z + 2.5))
+
+
+def _circumplex_plot(ax, cx, cy, w, h, z=3, compact=False):
+    """Academic 2D Valence-Arousal affective circumplex replacing cartoon smiley grids."""
+    x0, y0 = cx - w / 2, cy - h / 2
+    ax.plot([x0, x0 + w], [cy, cy], color="#888888", lw=0.55, zorder=z)
+    ax.plot([cx, cx], [y0, y0 + h], color="#888888", lw=0.55, zorder=z)
+    ax.add_patch(Circle((cx, cy), min(w, h) * 0.42, fc="none", ec="#CCCCCC", lw=0.5, ls="--", zorder=z))
+    rng = np.random.default_rng(5)
+    clusters = [
+        (0.28, -0.24, "#DF5951", "Happy"),
+        (-0.26, -0.26, "#EF8A47", "Angry"),
+        (-0.30, 0.24, "#528FAD", "Sad"),
+        (0.26, 0.24, "#46D5C1", "Calm"),
+        (0.0, 0.0, "#C4ABE9", "Neutral"),
+    ]
+    for dx, dy, col, lbl in clusters:
+        px = cx + dx * w + rng.normal(0, w * 0.04, 6)
+        py = cy + dy * h + rng.normal(0, h * 0.04, 6)
+        ax.scatter(px, py, s=4.5 if compact else 7.5, c=col, alpha=0.82, edgecolors=C.darken(col, 0.72),
+                   linewidths=0.25, zorder=z + 1)
+        if not compact and lbl != "Neutral":
+            ax.text(cx + dx * w * 1.32, cy + dy * h * 1.34, lbl, ha="center", va="center",
+                    fontsize=3.9, color="#333333", zorder=z + 2)
+    if not compact:
+        ax.text(x0 + w + 2, cy, "V+", ha="left", va="center", fontsize=3.8, color="#555555", zorder=z + 2)
+        ax.text(cx, y0 - 2, "A+", ha="center", va="bottom", fontsize=3.8, color="#555555", zorder=z + 2)
+
+
+def _risk_bars(ax, x, y, w, h, z=3, compact=False):
+    """Academic calibrated multi-domain clinical risk probability bars (replacing toy speedometer)."""
+    items = [
+        ("Overall", 0.88, "#DF5951"),
+        ("Depr.", 0.76, "#EF8A47"),
+        ("Anx.", 0.64, "#C4ABE9"),
+        ("Suic.", 0.81, "#528FAD"),
+    ] if not compact else [
+        ("O", 0.86, "#DF5951"),
+        ("D", 0.74, "#EF8A47"),
+        ("A", 0.62, "#C4ABE9"),
+        ("S", 0.80, "#528FAD"),
+    ]
+    n = len(items)
+    lbl_w = w * (0.28 if not compact else 0.18)
+    bx = x + lbl_w
+    bw = w - lbl_w - 4
+    row_h = h / n
+    bh = row_h * 0.56
+    # Dashed 90%-specificity operating threshold line
+    thr_x = bx + bw * 0.55
+    ax.plot([thr_x, thr_x], [y + 2, y + h - 2], color="#666666", lw=0.6, ls=(0, (2.5, 2)), zorder=z + 2)
+    for i, (lbl, val, col) in enumerate(items):
+        ry = y + i * row_h + (row_h - bh) / 2
+        ax.text(bx - 5, ry + bh / 2, lbl, ha="right", va="center",
+                fontsize=4.2 if not compact else 3.6, color="#222222", zorder=z + 1)
+        ax.add_patch(Rectangle((bx, ry), bw, bh, fc="#F2F4F7", ec="none", zorder=z))
+        ax.add_patch(Rectangle((bx, ry), bw * val, bh, fc=col, ec="#222222", lw=0.4, zorder=z + 1))
 
 
 def _mse_sigreg_block(ax, x, y, w, h, title="MSE + SIGReg", z=3):
-    pill_h = h * 0.23
-    _rbox(ax, x + w * 0.02, y, w * 0.96, pill_h, PAL["blue_bg"], PAL["blue_ec"], r=6, lw=0.8, z=z + 1)
+    pill_h = h * 0.21
+    _rbox(ax, x, y, w, pill_h, PAL["blue_bg"], PAL["blue_ec"], r=5, lw=0.65, z=z + 1)
     ax.text(x + w / 2, y + pill_h / 2, title, ha="center", va="center",
-            fontsize=4.2 if len(title) > 16 else 4.6, weight="bold", color=PAL["ink"], zorder=z + 2)
-    box_y = y + pill_h + h * 0.10
-    box_h = h - pill_h - h * 0.10
-    _rbox(ax, x, box_y, w, box_h, "#FFFFFF", PAL["gray_ec"], r=7, lw=0.75, z=z)
-    _arrow(ax, x + w / 2, box_y, x + w / 2, y + pill_h + 1, lw=0.95, scale=7.0, z=z + 2)
-    _token_bar(ax, x + w * 0.13, box_y + box_h * 0.14, w * 0.16, box_h * 0.72, 6, PAL["green_bg"], PAL["green_dk"], lw=0.5, z=z + 1)
+            fontsize=4.2 if len(title) > 16 else 4.6, weight="bold", color=PAL["blue_dk"], zorder=z + 2)
+    box_y = y + pill_h + h * 0.09
+    box_h = h - pill_h - h * 0.09
+    _rbox(ax, x, box_y, w, box_h, "#FFFFFF", "#D4DBE4", r=6, lw=0.6, z=z)
+    _arrow(ax, x + w / 2, box_y, x + w / 2, y + pill_h + 1, lw=0.9, scale=6.8, z=z + 2)
+    _token_bar(ax, x + w * 0.14, box_y + box_h * 0.14, w * 0.16, box_h * 0.72, 6, PAL["blue_bg"], PAL["blue_dk"], lw=0.45, z=z + 1)
     for k in range(4):
         _token_bar(ax, x + w * (0.46 + k * 0.095), box_y + box_h * (0.10 + k * 0.07),
-                   w * 0.12, box_h * 0.56, 5, PAL["purple_bg"], PAL["purple_dk"], lw=0.45, z=z + 1 + k * 0.1)
+                   w * 0.12, box_h * 0.56, 5, PAL["lav_bg"], PAL["lav_dk"], lw=0.4, z=z + 1 + k * 0.1)
 
 
-def _mini_emotion_faces(ax, cx, cy, r=14, cols=3, rows=2, z=4):
-    """Minimalist emotion face grid (referencing Fig1 Page 3 d: 6 icons, 1 pink-highlighted)."""
-    moods = ["sad", "o", "flat", "smile", "angry", "flat"]
-    idx = 0
-    for rr in range(rows):
-        for cc in range(cols):
-            fx = cx + (cc - (cols - 1) / 2) * (r * 2.35)
-            fy = cy + (rr - (rows - 1) / 2) * (r * 2.35)
-            active = (idx == 4)
-            ec = PAL["pink_dk"] if active else "#9CA3AF"
-            fc = "#FCE8F1" if active else "#FFFFFF"
-            ax.add_patch(Circle((fx, fy), r * 0.92, fc=fc, ec=ec, lw=0.95 if active else 0.7, zorder=z))
-            for ex in (-r * 0.30, r * 0.30):
-                ax.add_patch(Circle((fx + ex, fy - r * 0.18), r * 0.11, fc=ec, ec="none", zorder=z + 1))
-            m = moods[idx % len(moods)]
-            if m == "smile":
-                ax.add_patch(Arc((fx, fy + r * 0.05), r * 0.85, r * 0.65, theta1=0, theta2=180, color=ec, lw=0.85, zorder=z + 1))
-            elif m == "flat":
-                ax.plot([fx - r * 0.30, fx + r * 0.30], [fy + r * 0.28, fy + r * 0.28], color=ec, lw=0.85, zorder=z + 1)
-            elif m in ("sad", "angry"):
-                ax.add_patch(Arc((fx, fy + r * 0.45), r * 0.85, r * 0.65, theta1=180, theta2=360, color=ec, lw=0.85, zorder=z + 1))
-            else:
-                ax.add_patch(Circle((fx, fy + r * 0.28), r * 0.17, fc="none", ec=ec, lw=0.85, zorder=z + 1))
-            idx += 1
-
-
-def _mini_gauge(ax, cx, cy, rad=26, z=4):
-    for th1, th2, col in [(180, 240, "#7EC4A0"), (240, 300, "#F4C96B"), (300, 360, "#E36F68")]:
-        ax.add_patch(Arc((cx, cy), rad * 2, rad * 2, theta1=th1, theta2=th2, color=col, lw=4.8, zorder=z))
-    ang = np.radians(318)
-    ax.plot([cx, cx + rad * 0.78 * np.cos(ang)], [cy, cy + rad * 0.78 * np.sin(ang)],
-            color=PAL["ink"], lw=1.35, zorder=z + 1)
-    ax.add_patch(Circle((cx, cy), rad * 0.13, fc=PAL["ink"], ec="none", zorder=z + 2))
-
-
-def _mini_padlock(ax, cx, cy, s=14, col="#9E7018", z=5):
-    """Tiny vector padlock icon for Frozen Anchor (V0/A0)."""
-    ax.add_patch(Arc((cx, cy - s * 0.35), s * 0.9, s * 0.9, theta1=180, theta2=360, color=col, lw=1.2, zorder=z))
-    ax.add_patch(Rectangle((cx - s * 0.65, cy - s * 0.35), s * 1.3, s * 1.0, fc="#FFF3D6", ec=col, lw=1.0, zorder=z + 1))
-    ax.add_patch(Circle((cx, cy + s * 0.12), s * 0.16, fc=col, ec="none", zorder=z + 2))
+def _mini_padlock(ax, cx, cy, s=12, col="#8F6919", z=5):
+    ax.add_patch(Arc((cx, cy - s * 0.35), s * 0.9, s * 0.9, theta1=180, theta2=360, color=col, lw=1.1, zorder=z))
+    ax.add_patch(Rectangle((cx - s * 0.65, cy - s * 0.35), s * 1.3, s * 1.0, fc=PAL["cream_bg"], ec=col, lw=0.85, zorder=z + 1))
+    ax.add_patch(Circle((cx, cy + s * 0.12), s * 0.15, fc=col, ec="none", zorder=z + 2))
 
 
 def _embed_png(ax, png_path: Path, x0: float, y0: float, x1: float, y1: float, z: int = 2):
@@ -203,13 +288,13 @@ def _embed_png(ax, png_path: Path, x0: float, y0: float, x1: float, y1: float, z
 
 # ----------------------------------------------------------------------------- Fig. 1a & 1d
 def draw_fig1_panel_a(cv):
-    """Fig. 1a: Left = Fig1 Page 3 Data Acquisition + 3 Public Corpus Pillars; Center = FaVoR; Right = Fig1 Page 3 d 2x2 Downstream."""
-    cv.gradient_rounded(18, 18, 885, 675, "#F7E4E5", "#ECEBF8", ec="#D5C8D8",
-                        r=28, lw=0.65, ls=(0, (4, 3)), z=-4)
-    cv.gradient_rounded(1210, 18, 1879, 675, "#F8DFDF", "#F7F0F0", ec="#DFC2C0",
-                        r=28, lw=0.65, ls=(0, (4, 3)), z=-4)
+    """Fig. 1a: Clinical Acquisition + 29 Public Corpora -> FaVoR -> Academic 2x2 Downstream Panel."""
+    cv.gradient_rounded(18, 18, 885, 675, "#F7E6E6", "#EDF0F8", ec="#D8D0DC",
+                        r=26, lw=0.6, ls=(0, (4, 3)), z=-4)
+    cv.gradient_rounded(1210, 18, 1879, 675, "#F8E2E2", "#F7F2F2", ec="#DEC6C5",
+                        r=26, lw=0.6, ls=(0, (4, 3)), z=-4)
 
-    # --- LEFT TOP: Private Clinical Data Acquisition (compact vertically, no excess whitespace) ---
+    # LEFT TOP: Private Clinical Data Acquisition
     cv.text(452, 42, "Private Clinical Data Acquisition (N = 1,208)", fontsize=6.0, weight="bold", color=PAL["ink"], zorder=2)
     steps = [
         (36, 286, LOCAL_MAT / "采集v3.png", "AV Reading Task"),
@@ -217,418 +302,424 @@ def draw_fig1_panel_a(cv):
         (616, 866, LOCAL_MAT / "面诊v3.png", "DSM-5 Diagnosis"),
     ]
     for i, (sx0, sx1, img_p, lbl) in enumerate(steps):
-        cv.rounded(sx0, 62, sx1, 278, fc="white", ec="#E4DCE8", r=14, lw=0.65, z=0)
+        cv.rounded(sx0, 62, sx1, 278, fc="white", ec="#E0DCE4", r=12, lw=0.6, z=0)
         _embed_png(cv.px, img_p, sx0 + 12, 68, sx1 - 12, 244, z=1)
         cv.text((sx0 + sx1) / 2, 261, lbl, fontsize=4.9, weight="bold", color=PAL["ink"], zorder=2)
         if i < 2:
-            _arrow(cv.px, sx1 + 5, 170, sx1 + 35, 170, color=PAL["pink_dk"], lw=1.35, scale=8.5, z=4)
+            _arrow(cv.px, sx1 + 5, 170, sx1 + 35, 170, color=PAL["coral_ec"], lw=1.25, scale=8.0, z=4)
 
-    # --- LEFT BOTTOM: Expanded Open Multimodal Datasets (all 29 public corpora listed completely!) ---
+    # LEFT BOTTOM: All 29 Open Multimodal Datasets (with real 68-pt mesh, circumplex, calibrated bars)
     cv.text(452, 304, "Open Multimodal Datasets (29 Public Corpora)", fontsize=5.9, weight="bold", color=PAL["ink"], zorder=2)
     pillars = [
-        (
-            36, 286, PAL["green_bg"], PAL["green_ec"], PAL["green_dk"],
-            "General AV & Speech (9)",
-            "VoxTube · VoxCeleb\nCN-CVS1 · CN-CVS2\nCN-CVS3 · CN-Celeb-AV\nHDTF · AISHELL-1\nMAGICDATA",
-            "av",
-        ),
-        (
-            326, 576, PAL["blue_bg"], PAL["blue_ec"], PAL["blue_dk"],
-            "Open Emotion (14)",
-            "MER2023 · MER24/25/26\nIEMOCAP · CREMA-D\nEmotionTalk · RAVDESS\nM3ED · ESD-Chinese\nCNSCED · ASVP-ESD\nEMOVIE · CSEMOTIONS\nEMNS · CASIA",
-            "emo",
-        ),
-        (
-            616, 866, PAL["pink_bg"], PAL["pink_ec"], PAL["pink_dk"],
-            "Open Mental Health (6)",
-            "AVEC2014 · PDCH\nCMDC · Androids\nMODMA · EATD-Corpus",
-            "mh",
-        ),
+        (36, 286, PAL["sky_bg"], PAL["blue_ec"], PAL["blue_dk"],
+         "General AV & Speech (9)",
+         "VoxTube · VoxCeleb\nCN-CVS1 · CN-CVS2\nCN-CVS3 · CN-Celeb-AV\nHDTF · AISHELL-1\nMAGICDATA", "av"),
+        (326, 576, PAL["amber_bg"], PAL["amber_ec"], PAL["amber_dk"],
+         "Open Emotion (14)",
+         "MER2023 · MER24/25/26\nIEMOCAP · CREMA-D\nEmotionTalk · RAVDESS\nM3ED · ESD-Chinese\nCNSCED · ASVP-ESD\nEMOVIE · CSEMOTIONS\nEMNS · CASIA", "emo"),
+        (616, 866, PAL["coral_bg"], PAL["coral_ec"], PAL["coral_dk"],
+         "Open Mental Health (6)",
+         "AVEC2014 · PDCH\nCMDC · Androids\nMODMA · EATD-Corpus", "mh"),
     ]
     for px0, px1, fc, ec, dk, title, ds_list, kind in pillars:
-        cv.rounded(px0, 326, px1, 656, fc="white", ec=ec, r=14, lw=0.85, z=0)
-        cv.rounded(px0 + 10, 336, px1 - 10, 376, fc=fc, ec="none", r=9, z=1)
-        cv.text((px0 + px1) / 2, 356, title, fontsize=4.85, weight="bold", color=dk, zorder=2)
+        cv.rounded(px0, 326, px1, 656, fc="white", ec="#D4DCE4", r=12, lw=0.65, z=0)
+        cv.rounded(px0 + 10, 336, px1 - 10, 374, fc=fc, ec="none", r=7, z=1)
+        cv.text((px0 + px1) / 2, 355, title, fontsize=4.85, weight="bold", color=dk, zorder=2)
         cx_p = (px0 + px1) / 2
         if kind == "av":
-            _frame_stack(cv.px, px0 + 30, 390, 78, 66, n=2, fc="#F8EDE8", ec="#555555", z=2)
-            _wave(cv.px, px0 + 122, 398, 98, 48, color="#3B74B4", lw=0.95, z=2)
+            _frame_stack(cv.px, px0 + 28, 386, 76, 68, n=2, fc="#FFFFFF", ec="#444444", z=2)
+            _wave(cv.px, px0 + 118, 396, 102, 48, color=PAL["blue_ec"], lw=0.9, z=2)
             cv.text(cx_p, 558, ds_list, fontsize=4.45, color=PAL["ink"], linespacing=1.42, zorder=2)
         elif kind == "emo":
-            _mini_emotion_faces(cv.px, cx_p, 418, r=11, cols=3, rows=2, z=2)
+            _circumplex_plot(cv.px, cx_p, 420, 128, 70, z=2, compact=True)
             cv.text(cx_p, 556, ds_list, fontsize=4.2, color=PAL["ink"], linespacing=1.34, zorder=2)
         else:
-            _wave(cv.px, px0 + 28, 398, 102, 48, color=PAL["pink_dk"], vad=True, lw=0.9, z=2)
-            _mini_gauge(cv.px, px0 + 186, 442, rad=25, z=2)
+            _wave(cv.px, px0 + 24, 396, 98, 48, color=PAL["coral_ec"], vad=True, lw=0.85, z=2)
+            _risk_bars(cv.px, px0 + 132, 392, 98, 56, z=2, compact=True)
             cv.text(cx_p, 556, ds_list, fontsize=4.55, color=PAL["ink"], linespacing=1.55, zorder=2)
 
-    # --- CENTER: Mosaic token stream + FaVoR pink neural-net hub ---
+    # CENTER: Mosaic stream + MARS-style FaVoR hub
     rng = np.random.default_rng(7)
     for col_i, x in enumerate(range(898, 1012, 34)):
         for y in range(130 + col_i * 22, 560 - col_i * 22, 42):
             if rng.random() < 0.65 - col_i * 0.05:
                 s = float(rng.integers(18, 26))
                 cv.px.add_patch(Rectangle((x + rng.integers(-3, 3), y + rng.integers(-3, 3)),
-                                          s, s, fc="#F0C7D6", ec="none", alpha=max(0.28, 0.80 - col_i * 0.08), zorder=-3))
-    _net_box(cv.px, 1006, 250, 184, 192, PAL["pink_bg"], PAL["pink_ec"], "FaVoR", fs=9.8, r=24, z=2)
-    _arrow(cv.px, 1192, 346, 1216, 346, color=PAL["pink_dk"], lw=1.5, scale=9.5, z=5)
+                                          s, s, fc="#F0C7C2", ec="none", alpha=max(0.28, 0.80 - col_i * 0.08), zorder=-3))
+    cv.px.add_patch(Circle((1098, 346), 92, fc="white", ec="#E8C7C4", lw=4.0, zorder=1))
+    _trapezoid_net(cv.px, 1034, 286, 128, 120, fc=PAL["coral_bg"], node_c1="#DF5951", node_c2="#EF8A47",
+                   label="", taper=0.0, direction="vertical", z=2, ec="none")
+    cv.text(1098, 346, "FaVoR", fontsize=9.2, weight="bold", color=PAL["ink"], zorder=4)
+    _arrow(cv.px, 1192, 346, 1216, 346, color=PAL["coral_dk"], lw=1.4, scale=9.0, z=5)
 
-    # --- RIGHT: 2x2 Downstream Cards (directly referencing Fig1.pptx Page 3 d) ---
+    # RIGHT: Clean academic 2x2 Downstream Tasks
     cv.text(1544, 46, "Downstream Tasks", fontsize=6.2, weight="bold", color=PAL["ink"], zorder=2)
-    # 1. Emotion (top-left)
-    cv.rounded(1232, 76, 1532, 356, fc="white", ec="#DFC2C0", r=18, lw=0.85, z=0)
-    cv.text(1382, 108, "Emotion", fontsize=5.6, weight="bold", color=PAL["pink_dk"], zorder=2)
-    _mini_emotion_faces(cv.px, 1382, 232, r=22, cols=3, rows=2, z=2)
+    # 1. Categorical Emotion (2D Circumplex)
+    cv.rounded(1232, 76, 1532, 356, fc="white", ec="#DEC6C5", r=14, lw=0.7, z=0)
+    cv.text(1382, 106, "Affective Categories", fontsize=5.5, weight="bold", color=PAL["coral_dk"], zorder=2)
+    _circumplex_plot(cv.px, 1382, 232, 198, 170, z=2, compact=False)
 
-    # 2. Affective Intensity (top-right)
-    cv.rounded(1556, 76, 1856, 356, fc="white", ec="#DFC2C0", r=18, lw=0.85, z=0)
-    cv.text(1706, 108, "Affective Intensity", fontsize=5.6, weight="bold", color=PAL["orange_dk"], zorder=2)
-    for k, (lbl, frac, col) in enumerate([("Valence", 0.78, "#F29BB8"), ("Arousal", 0.56, "#F4B478"), ("Dominance", 0.68, "#8FB4DF")]):
+    # 2. Affective Intensity (Dimensional V-A-D bars with fine black edge)
+    cv.rounded(1556, 76, 1856, 356, fc="white", ec="#DEC6C5", r=14, lw=0.7, z=0)
+    cv.text(1706, 106, "Affective Intensity", fontsize=5.5, weight="bold", color=PAL["amber_dk"], zorder=2)
+    for k, (lbl, frac, col) in enumerate([("Valence", 0.78, "#DF5951"), ("Arousal", 0.56, "#EF8A47"), ("Dominance", 0.68, "#528FAD")]):
         by = 166 + k * 56
         cv.text(1656, by, lbl, ha="right", fontsize=4.8, color=PAL["ink"], zorder=2)
-        cv.px.add_patch(Rectangle((1668, by - 12), 162, 24, fc="#F2F4F7", ec="none", zorder=1))
-        cv.px.add_patch(Rectangle((1668, by - 12), 162 * frac, 24, fc=col, ec="none", zorder=2))
+        cv.px.add_patch(Rectangle((1668, by - 11), 162, 22, fc="#F2F4F7", ec="none", zorder=1))
+        cv.px.add_patch(Rectangle((1668, by - 11), 162 * frac, 22, fc=col, ec="#222222", lw=0.45, zorder=2))
 
-    # 3. Mental State (bottom-left)
-    cv.rounded(1232, 380, 1532, 652, fc="white", ec="#DFC2C0", r=18, lw=0.85, z=0)
-    cv.text(1382, 412, "Mental State", fontsize=5.6, weight="bold", color=PAL["purple_dk"], zorder=2)
-    tags = [("Depression", "#FAD9E8"), ("Anxiety", "#E8DDF6"), ("Suicidal", "#FDE2C4"), ("Sleep / SCL", "#D9EFE2")]
+    # 3. Psychiatric Syndromes (clean muted tags)
+    cv.rounded(1232, 380, 1532, 652, fc="white", ec="#DEC6C5", r=14, lw=0.7, z=0)
+    cv.text(1382, 410, "Psychiatric Syndromes", fontsize=5.5, weight="bold", color=PAL["lav_dk"], zorder=2)
+    tags = [("Depression", PAL["coral_bg"]), ("Anxiety", PAL["amber_bg"]),
+            ("Suicidal Ideation", PAL["lav_bg"]), ("Sleep & Somatic", PAL["sky_bg"])]
     for k, (t_lbl, t_fc) in enumerate(tags):
-        ty = 454 + k * 46
-        cv.rounded(1272, ty, 1492, ty + 34, fc=t_fc, ec="none", r=9, z=1)
-        cv.text(1382, ty + 17, t_lbl, fontsize=4.8, weight="bold", color=PAL["ink"], zorder=2)
+        ty = 450 + k * 46
+        cv.rounded(1270, ty, 1494, ty + 34, fc=t_fc, ec="#D0D4DC", r=7, lw=0.5, z=1)
+        cv.text(1382, ty + 17, t_lbl, fontsize=4.75, weight="bold", color=PAL["ink"], zorder=2)
 
-    # 4. Mental Health Risk (bottom-right)
-    cv.rounded(1556, 380, 1856, 652, fc="white", ec="#DFC2C0", r=18, lw=0.85, z=0)
-    cv.text(1706, 412, "Mental Health Risk", fontsize=5.6, weight="bold", color=PAL["green_dk"], zorder=2)
-    _mini_gauge(cv.px, 1706, 566, rad=68, z=2)
-    cv.text(1624, 578, "Low", fontsize=4.4, color=PAL["green_dk"], weight="bold", zorder=3)
-    cv.text(1706, 480, "Med", fontsize=4.4, color=PAL["orange_dk"], weight="bold", zorder=3)
-    cv.text(1788, 578, "High", fontsize=4.4, color=PAL["pink_dk"], weight="bold", zorder=3)
-    cv.rounded(1612, 594, 1800, 630, fc="#263238", ec="none", r=8, z=2)
-    cv.text(1706, 612, "CLINICAL RISK", fontsize=4.6, weight="bold", color="white", zorder=3)
+    # 4. Calibrated Clinical Risk Screening (replacing toy speedometer!)
+    cv.rounded(1556, 380, 1856, 652, fc="white", ec="#DEC6C5", r=14, lw=0.7, z=0)
+    cv.text(1706, 410, "Clinical Risk Screening", fontsize=5.5, weight="bold", color=PAL["blue_dk"], zorder=2)
+    _risk_bars(cv.px, 1574, 444, 260, 160, z=2, compact=False)
+    cv.text(1706, 624, "Calibrated probability (90% spec. cutoff)", fontsize=4.15, color=PAL["sub"], style="italic", zorder=3)
 
 
 def draw_fig1_panel_d(cv):
-    """Fig. 1d: Concise visual Cross-Modal LeJEPA schematic."""
+    """Fig. 1d: Clean MARS-aligned Cross-Modal PG-AVJEPA schematic (pure white ground, real 68-pt frames)."""
     ax = cv.box(740, 1175, 1170, 1580)
     W, H = 430, 405
-    _rbox(ax, 6, 6, W - 12, H - 12, PAL["gray_bg"], PAL["gray_ec"], r=10, lw=0.75, z=0)
-    ax.text(W / 2, 24, "Cross-Modal LeJEPA", ha="center", va="center",
+    ax.text(W / 2, 18, "Cross-Modal PG-AVJEPA", ha="center", va="center",
             fontsize=5.8, weight="bold", color=PAL["ink"], zorder=3)
 
-    _rbox(ax, 18, 44, 212, 82, "#FFFFFF", PAL["green_ec"], r=8, lw=0.95, z=2)
-    _wave(ax, 28, 52, 192, 24, color="#3B74B4", lw=0.8, z=3)
+    # Global & Local views (subtle dashed frames, real 68-pt facial mesh)
+    _rbox(ax, 12, 38, 214, 84, "#FFFFFF", PAL["blue_ec"], r=6, lw=0.7, z=2)
+    _wave(ax, 22, 46, 194, 24, color=PAL["blue_ec"], lw=0.75, z=3)
     for k in range(4):
-        _frame_stack(ax, 30 + k * 48, 86, 42, 32, n=1, fc="#F8EDE8", ec="#666666", z=3)
-        ax.plot([51 + k * 48, 51 + k * 48], [76, 85], color=PAL["ink"], lw=0.6, zorder=4)
-    ax.text(124, 136, "Global (6 s)", ha="center", va="center", fontsize=4.4, color=PAL["green_dk"], weight="bold", zorder=4)
+        _frame_stack(ax, 24 + k * 49, 80, 42, 34, n=1, fc="#FFFFFF", ec="#555555", z=3)
+        ax.plot([45 + k * 49, 45 + k * 49], [70, 79], color="#666666", lw=0.5, zorder=4)
+    ax.text(119, 132, "Global (6 s)", ha="center", va="center", fontsize=4.4, color=PAL["blue_dk"], weight="bold", zorder=4)
 
-    _rbox(ax, 244, 44, 168, 82, "#FFFFFF", PAL["purple_ec"], r=8, lw=0.95, z=2)
+    _rbox(ax, 240, 38, 178, 84, "#FFFFFF", PAL["lav_ec"], r=6, lw=0.7, z=2)
     for k in range(3):
-        _wave(ax, 252 + k * 52, 52, 46, 22, color="#3B74B4", mask=[(0.35, 0.7)], lw=0.7, z=3)
-        _frame_stack(ax, 256 + k * 52, 86, 38, 30, n=1, fc="#F8EDE8", ec="#666666", mask_quad=True, z=3)
-    ax.text(328, 136, "Local (2×2 s)", ha="center", va="center", fontsize=4.4, color=PAL["purple_dk"], weight="bold", zorder=4)
+        _wave(ax, 248 + k * 56, 46, 48, 22, color=PAL["blue_ec"], mask=[(0.35, 0.7)], lw=0.65, z=3)
+        _frame_stack(ax, 252 + k * 56, 80, 40, 34, n=1, fc="#FFFFFF", ec="#555555", mask_quad=True, z=3)
+    ax.text(329, 132, "Local (2×2 s)", ha="center", va="center", fontsize=4.4, color=PAL["lav_dk"], weight="bold", zorder=4)
 
-    _arrow(ax, 124, 146, 88, 174, lw=1.0)
-    _arrow(ax, 328, 146, 108, 174, lw=1.0)
+    _arrow(ax, 119, 144, 88, 174, lw=0.95)
+    _arrow(ax, 329, 144, 108, 174, lw=0.95)
 
-    _net_box(ax, 20, 178, 136, 84, PAL["green_bg"], PAL["green_ec"], "FaVoR-V", fs=5.8, r=10, z=3)
-    _net_box(ax, 20, 286, 136, 84, PAL["orange_bg"], PAL["orange_ec"], "FaVoR-A", fs=5.8, r=10, z=3)
+    # MARS-style tapered trapezoid encoders
+    _trapezoid_net(ax, 18, 180, 128, 76, fc=PAL["blue_bg"], node_c1="#528FAD", node_c2="#72BCD5",
+                   label="FaVoR-V", fs=5.2, taper=0.14, direction="right", z=3)
+    _trapezoid_net(ax, 18, 294, 128, 76, fc=PAL["amber_bg"], node_c1="#EF8A47", node_c2="#FFD06F",
+                   label="FaVoR-A", fs=5.2, taper=0.14, direction="right", z=3)
 
-    _arrow(ax, 158, 220, 180, 220, lw=0.95, scale=7.0)
-    _arrow(ax, 158, 328, 180, 328, lw=0.95, scale=7.0)
-    _token_bar(ax, 184, 184, 16, 84, 5, PAL["green_bg"], PAL["green_dk"], masked=(1, 3), lw=0.5, z=4)
-    _token_bar(ax, 184, 276, 16, 84, 5, PAL["orange_bg"], PAL["orange_dk"], masked=(2,), lw=0.5, z=4)
+    _arrow(ax, 150, 218, 174, 218, lw=0.9, scale=6.8)
+    _arrow(ax, 150, 332, 174, 332, lw=0.9, scale=6.8)
+    _token_bar(ax, 178, 184, 16, 84, 5, PAL["blue_bg"], PAL["blue_dk"], masked=(1, 3), lw=0.45, z=4)
+    _token_bar(ax, 178, 286, 16, 84, 5, PAL["amber_bg"], PAL["amber_dk"], masked=(2,), lw=0.45, z=4)
 
-    _arrow(ax, 204, 272, 226, 272, lw=1.0, scale=7.5)
-    _rbox(ax, 228, 186, 38, 172, PAL["pink_bg"], PAL["pink_ec"], r=8, lw=1.0, z=3)
-    ax.text(247, 272, "V-A Adapter", ha="center", va="center", rotation=90,
+    _arrow(ax, 198, 276, 222, 276, lw=0.95, scale=7.2)
+    _rbox(ax, 226, 186, 38, 180, PAL["peach_bg"], "none", r=6, lw=0.0, z=3)
+    ax.text(245, 276, "V–A Adapter", ha="center", va="center", rotation=90,
             fontsize=5.2, weight="bold", color=PAL["ink"], zorder=4)
 
-    _arrow(ax, 268, 272, 290, 272, lw=1.0, scale=7.5)
-    _mse_sigreg_block(ax, 294, 184, 120, 176, z=3)
+    _arrow(ax, 268, 276, 292, 276, lw=0.95, scale=7.2)
+    _mse_sigreg_block(ax, 296, 186, 124, 180, z=3)
 
 
 # ----------------------------------------------------------------------------- Fig. 2a
 def draw_fig2_panel_a(cv):
-    """Fig. 2a: Ultra-visual Multi-Clip Instance-8 MIL schematic (minimal text)."""
+    """Fig. 2a: Pure-white MARS Fig. 2a-style Multi-Clip Instance-8 MIL workflow."""
     ax = cv.box(46, 22, 815, 396)
     W, H = 769, 374
-    _rbox(ax, 6, 6, W - 12, H - 12, PAL["gray_bg"], PAL["gray_ec"], r=10, lw=0.75, z=0)
-    ax.text(W / 2, 28, "Multi-Clip Instance-8 MIL", ha="center", va="center",
-            fontsize=6.3, weight="bold", color=PAL["ink"], zorder=3)
+    ax.text(W / 2, 20, "Multi-Clip Instance-8 MIL Screening Workflow", ha="center", va="center",
+            fontsize=6.2, weight="bold", color=PAL["ink"], zorder=3)
 
-    _rbox(ax, 20, 92, 138, 186, "#FFFFFF", PAL["orange_ec"], r=10, lw=0.9, z=2)
+    # Reading Session Input (3 real 68-pt frames + waveform)
     for k in range(3):
-        _frame_stack(ax, 30 + k * 40, 114, 36, 42, n=1, fc="#F8EDE8", ec="#666666", z=3)
-    _wave(ax, 28, 178, 122, 48, color="#3B74B4", vad=True, lw=0.85, z=3)
-    ax.text(89, 254, "Interview", ha="center", va="center", fontsize=5.1, weight="bold", color=PAL["ink"], zorder=4)
+        _frame_stack(ax, 16 + k * 42, 92, 38, 44, n=1, fc="#FFFFFF", ec="#444444", z=3)
+    _wave(ax, 16, 152, 124, 48, color=PAL["blue_ec"], vad=True, lw=0.85, z=3)
+    ax.text(78, 226, "Reading session", ha="center", va="center", fontsize=5.1, weight="bold", color=PAL["ink"], zorder=4)
+    ax.text(78, 246, "Video + speech", ha="center", va="center", fontsize=4.3, color=PAL["sub"], zorder=4)
 
-    _arrow(ax, 160, 185, 192, 185, lw=1.15)
+    _arrow(ax, 146, 154, 178, 154, lw=1.05)
+    # x8 Clips stack
     for k in range(3, -1, -1):
-        off = k * 8
-        _rbox(ax, 198 + off, 118 - off * 0.6, 86, 134, "#FFFFFF", PAL["blue_ec"], r=7, lw=0.8, z=2 + (3 - k) * 0.2)
-    _frame_stack(ax, 214, 132, 54, 46, n=1, fc="#F8EDE8", ec="#666666", z=4)
-    _wave(ax, 210, 188, 62, 28, color="#3B74B4", lw=0.75, z=4)
-    ax.text(241, 234, "×8 Clips", ha="center", va="center", fontsize=5.0, weight="bold", color=PAL["blue_dk"], zorder=5)
+        off = k * 7
+        _rbox(ax, 184 + off, 102 - off * 0.5, 84, 120, "#FFFFFF", "#777777", r=4, lw=0.6, z=2 + (3 - k) * 0.2)
+    _frame_stack(ax, 200, 112, 52, 50, n=1, fc="#FFFFFF", ec="#444444", z=4)
+    _wave(ax, 196, 170, 60, 26, color=PAL["blue_ec"], lw=0.72, z=4)
+    ax.text(226, 244, "×8 Clips", ha="center", va="center", fontsize=5.0, weight="bold", color=PAL["blue_dk"], zorder=5)
 
-    _arrow(ax, 314, 185, 348, 185, lw=1.15)
-    _net_box(ax, 352, 116, 132, 138, PAL["pink_bg"], PAL["pink_ec"], "FaVoR-VA", fs=6.1, r=12, z=3)
+    _arrow(ax, 294, 154, 330, 154, lw=1.05)
+    # MARS signature tapered trapezoid FaVoR-VA encoder
+    _trapezoid_net(ax, 334, 96, 126, 110, fc=PAL["peach_bg"], node_c1="#DF5951", node_c2="#EF8A47",
+                   label="FaVoR-VA", sub="Backbone", fs=5.4, taper=0.14, direction="right", z=3)
 
-    _arrow(ax, 486, 185, 518, 185, lw=1.15)
-    _rbox(ax, 522, 102, 118, 166, PAL["purple_bg"], PAL["purple_ec"], r=10, lw=0.9, z=2)
-    wts = [0.30, 0.84, 0.45, 0.96, 0.38, 0.68]
+    _arrow(ax, 464, 152, 494, 152, lw=1.05)
+    # Attention MIL bar weights (clean fine-outlined bars, no heavy box)
+    wts = [0.32, 0.82, 0.48, 0.94, 0.36, 0.70, 0.54, 0.62]
+    ax.plot([500, 624], [202, 202], color="#222222", lw=0.6, zorder=3)
     for i, wt in enumerate(wts):
-        bh = 62 * wt
-        ax.add_patch(Rectangle((534 + i * 16, 206 - bh), 11, bh, fc=PAL["purple_dk"], ec="none", alpha=0.85, zorder=4))
-    ax.text(581, 224, "$\\alpha_1 \\dots \\alpha_8$", ha="center", va="center", fontsize=5.0, color=PAL["purple_dk"], zorder=4)
-    ax.text(581, 250, "Attention MIL", ha="center", va="center", fontsize=4.8, weight="bold", color=PAL["ink"], zorder=4)
+        bh = 72 * wt
+        ax.add_patch(Rectangle((504 + i * 15, 202 - bh), 11, bh, fc="#C4ABE9", ec="#222222", lw=0.4, zorder=4))
+    ax.text(562, 224, "MIL ($\\alpha_1 \\dots \\alpha_8$)", ha="center", va="center",
+            fontsize=5.0, weight="bold", color=PAL["ink"], zorder=4)
+    ax.text(562, 244, "Session pooling", ha="center", va="center", fontsize=4.2, color=PAL["sub"], zorder=4)
 
-    _arrow(ax, 642, 185, 668, 185, color=PAL["pink_dk"], lw=1.15)
-    _rbox(ax, 672, 116, 78, 138, "#FFFFFF", PAL["pink_ec"], r=10, lw=0.95, z=2)
-    _mini_gauge(ax, 711, 198, rad=24, z=4)
-    ax.text(711, 232, "Risk", ha="center", va="center", fontsize=5.2, weight="bold", color=PAL["pink_dk"], zorder=5)
+    _arrow(ax, 630, 152, 656, 152, color=PAL["coral_dk"], lw=1.05)
+    # Clinical Risk Screening calibrated bars (replacing toy speedometer)
+    _risk_bars(ax, 662, 108, 96, 94, z=3, compact=True)
+    ax.text(714, 224, "Clinical risk", ha="center", va="center", fontsize=5.0, weight="bold", color=PAL["coral_dk"], zorder=5)
+    ax.text(714, 244, "13 endpoints", ha="center", va="center", fontsize=4.2, color=PAL["sub"], zorder=5)
 
 
 # ----------------------------------------------------------------------------- Fig. 3a
 def draw_fig3_panel_a(cv):
-    """Fig. 3a: Ultra-clean visual Audio-Visual Fusion & Dual Heads (icon-driven, minimal text)."""
-    ax = cv.box(180, 14, 1880, 344)
-    W, H = 1700, 330
-    _rbox(ax, 6, 6, W - 12, H - 12, PAL["gray_bg"], PAL["gray_ec"], r=10, lw=0.75, z=0)
+    """Fig. 3a: Pure-white MARS Fig. 3a-style Audio-Visual Fusion & Dual Task Heads."""
+    ax = cv.box(160, 10, 1900, 348)
+    W, H = 1740, 338
 
-    _rbox(ax, 40, 36, 178, 116, "#FFFFFF", PAL["green_ec"], r=10, lw=0.95, z=2)
-    _frame_stack(ax, 74, 48, 110, 74, n=3, fc="#F8EDE8", ec="#555555", gauss=True, z=3)
-    ax.text(129, 138, "Video (8 FPS)", ha="center", va="center", fontsize=4.8, weight="bold", color=PAL["green_dk"], zorder=4)
+    # Inputs: clean 68-pt video stack & VAD audio waveform (zero outer card)
+    _frame_stack(ax, 54, 34, 114, 88, n=3, fc="#FFFFFF", ec="#444444", gauss=True, z=3)
+    ax.text(111, 138, "Video (8 FPS)", ha="center", va="center", fontsize=5.1, weight="bold", color=PAL["ink"], zorder=4)
 
-    _rbox(ax, 40, 178, 178, 116, "#FFFFFF", PAL["orange_ec"], r=10, lw=0.95, z=2)
-    _wave(ax, 58, 196, 142, 68, color="#3B74B4", vad=True, lw=1.0, z=3)
-    ax.text(129, 278, "Audio (16 kHz)", ha="center", va="center", fontsize=4.8, weight="bold", color=PAL["orange_dk"], zorder=4)
+    _wave(ax, 38, 194, 146, 72, color=PAL["blue_ec"], vad=True, lw=0.95, z=3)
+    ax.text(111, 286, "Audio (16 kHz)", ha="center", va="center", fontsize=5.1, weight="bold", color=PAL["ink"], zorder=4)
 
-    _arrow(ax, 222, 94, 294, 94, lw=1.2)
-    _arrow(ax, 222, 236, 294, 236, lw=1.2)
-    _net_box(ax, 300, 38, 224, 112, PAL["green_bg"], PAL["green_ec"], "FaVoR-V", fs=6.8, r=12, z=3)
-    _net_box(ax, 300, 180, 224, 112, PAL["orange_bg"], PAL["orange_ec"], "FaVoR-A", fs=6.8, r=12, z=3)
+    _arrow(ax, 196, 78, 272, 78, lw=1.1)
+    _arrow(ax, 196, 230, 272, 230, lw=1.1)
 
-    _arrow(ax, 528, 94, 594, 94, lw=1.2)
-    _arrow(ax, 528, 236, 594, 236, lw=1.2)
-    _token_bar(ax, 602, 42, 30, 108, 6, PAL["green_bg"], PAL["green_dk"], lw=0.6, z=4)
-    _token_bar(ax, 602, 180, 30, 108, 6, PAL["orange_bg"], PAL["orange_dk"], lw=0.6, z=4)
+    # MARS tapered trapezoid encoders (FaVoR-V & FaVoR-A)
+    _trapezoid_net(ax, 278, 28, 206, 100, fc=PAL["blue_bg"], node_c1="#528FAD", node_c2="#72BCD5",
+                   label="FaVoR-V (ViT-L)", fs=5.8, taper=0.14, direction="right", z=3)
+    _trapezoid_net(ax, 278, 180, 206, 100, fc=PAL["amber_bg"], node_c1="#EF8A47", node_c2="#FFD06F",
+                   label="FaVoR-A (Audio-L)", fs=5.8, taper=0.14, direction="right", z=3)
 
-    _arrow(ax, 638, 165, 706, 165, lw=1.25)
-    _rbox(ax, 712, 46, 148, 238, PAL["pink_bg"], PAL["pink_ec"], r=14, lw=1.1, z=3)
-    ax.text(786, 165, "V-A\nAdapter", ha="center", va="center", fontsize=6.6, weight="bold", color=PAL["ink"], linespacing=1.2, zorder=4)
+    _arrow(ax, 492, 78, 558, 78, lw=1.1)
+    _arrow(ax, 492, 230, 558, 230, lw=1.1)
+    _token_bar(ax, 566, 34, 28, 92, 6, PAL["blue_bg"], PAL["blue_dk"], lw=0.5, z=4)
+    _token_bar(ax, 566, 184, 28, 92, 6, PAL["amber_bg"], PAL["amber_dk"], lw=0.5, z=4)
 
-    _arrow(ax, 866, 165, 932, 165, lw=1.25)
-    _token_bar(ax, 940, 62, 34, 206, 8, PAL["pink_bg"], PAL["pink_dk"], lw=0.65, z=4)
+    _arrow(ax, 602, 154, 672, 154, lw=1.15)
+    # Tapered coral Bi-Cross V-A Adapter
+    _trapezoid_net(ax, 678, 46, 160, 216, fc=PAL["peach_bg"], node_c1="#DF5951", node_c2="#C4ABE9",
+                   label="", taper=0.12, direction="right", z=3)
+    ax.text(758, 154, "Bi-Cross\nV–A Adapter", ha="center", va="center",
+            fontsize=6.0, weight="bold", color=PAL["ink"], linespacing=1.18, zorder=5)
 
-    _arrow(ax, 980, 132, 1084, 94, color=PAL["green_dk"], lw=1.25)
-    _arrow(ax, 980, 198, 1084, 236, color=PAL["pink_dk"], lw=1.25)
+    _arrow(ax, 846, 154, 912, 154, lw=1.15)
+    _token_bar(ax, 920, 58, 32, 192, 8, PAL["coral_bg"], PAL["coral_dk"], lw=0.55, z=4)
 
-    _rbox(ax, 1090, 42, 190, 104, PAL["green_bg"], PAL["green_ec"], r=10, lw=0.95, z=3)
-    ax.text(1185, 94, "Linear Head", ha="center", va="center", fontsize=5.8, weight="bold", color=PAL["ink"], zorder=4)
+    _arrow(ax, 960, 124, 1068, 86, color=PAL["blue_dk"], lw=1.15)
+    _arrow(ax, 960, 184, 1068, 224, color=PAL["coral_dk"], lw=1.15)
 
-    _rbox(ax, 1090, 184, 190, 104, PAL["purple_bg"], PAL["purple_ec"], r=10, lw=0.95, z=3)
-    ax.text(1185, 236, "MIL Head (×8)", ha="center", va="center", fontsize=5.8, weight="bold", color=PAL["ink"], zorder=4)
+    _rbox(ax, 1076, 46, 182, 80, PAL["sky_bg"], PAL["blue_ec"], r=6, lw=0.75, z=3)
+    ax.text(1167, 86, "Linear Head", ha="center", va="center", fontsize=5.6, weight="bold", color=PAL["ink"], zorder=4)
 
-    _arrow(ax, 1284, 94, 1364, 94, color=PAL["green_dk"], lw=1.25)
-    _arrow(ax, 1284, 236, 1364, 236, color=PAL["pink_dk"], lw=1.25)
+    _rbox(ax, 1076, 184, 182, 80, PAL["lav_bg"], PAL["lav_ec"], r=6, lw=0.75, z=3)
+    ax.text(1167, 224, "MIL Head (×8)", ha="center", va="center", fontsize=5.6, weight="bold", color=PAL["ink"], zorder=4)
 
-    _rbox(ax, 1370, 36, 286, 116, "#FFFFFF", PAL["green_ec"], r=10, lw=0.95, z=2)
-    _mini_emotion_faces(ax, 1435, 94, r=13, cols=3, rows=2, z=4)
-    ax.text(1570, 94, "Affective\n(15 Tasks)", ha="center", va="center", fontsize=5.5, weight="bold",
-            color=PAL["green_dk"], linespacing=1.2, zorder=4)
+    _arrow(ax, 1264, 86, 1344, 86, color=PAL["blue_dk"], lw=1.15)
+    _arrow(ax, 1264, 224, 1344, 224, color=PAL["coral_dk"], lw=1.15)
 
-    _rbox(ax, 1370, 178, 286, 116, "#FFFFFF", PAL["pink_ec"], r=10, lw=0.95, z=2)
-    _mini_gauge(ax, 1438, 250, rad=32, z=4)
-    ax.text(1570, 236, "Clinical Risk\n(13 Tasks)", ha="center", va="center", fontsize=5.5, weight="bold",
-            color=PAL["pink_dk"], linespacing=1.2, zorder=4)
+    # Academic outputs: Circumplex & Calibrated Risk Bars (pure white, fine subtle border)
+    _circumplex_plot(ax, 1418, 86, 108, 92, z=3, compact=True)
+    ax.text(1576, 86, "Affective benchmarks\n(15 public tasks)", ha="center", va="center",
+            fontsize=5.3, weight="bold", color=PAL["blue_dk"], linespacing=1.22, zorder=4)
+
+    _risk_bars(ax, 1356, 174, 122, 100, z=3, compact=True)
+    ax.text(1576, 224, "Clinical screening\n(13 mental tasks)", ha="center", va="center",
+            fontsize=5.3, weight="bold", color=PAL["coral_dk"], linespacing=1.22, zorder=4)
 
 
-# ----------------------------------------------------------------------------- Fig. 5 (v2_p2_30k 4 Core Innovations)
+# ----------------------------------------------------------------------------- Fig. 5 (MARS Fig. 5-grade PG-AVJEPA)
 def draw_fig5_architecture(cv):
-    """Fig. 5 (Full): Clean icon-driven FaVoR-VA (v2_p2_30k) architecture combining Fig2 Page 5 bottom + Page 6
-    and showcasing all 4 core innovations visually (completely independent of MARS; 1633 x 960).
-    """
+    """Fig. 5 (Full): MARS Fig. 5-aligned PG-AVJEPA architecture diagram (1633 x 960).
+    Soft borderless zone tints, tapered trapezoid encoders, real 68-pt facial anatomy,
+    Gaussian SIGReg contours & physical prior diagrams."""
     ax = cv.box(0, 0, 1633, 960)
 
-    # ==================== TOP STRIP: Innovation #4 (Balanced Sampling + 2-Stage Unfreeze + Anchor) ====================
-    _rbox(ax, 10, 10, 1613, 182, "#FCFEFC", PAL["gray_ec"], r=14, lw=0.85, z=0)
-    _rbox(ax, 24, 22, 560, 32, PAL["amber_bg"], PAL["amber_ec"], r=9, lw=0.75, z=2)
-    ax.text(40, 38, "④ Unimodal Preservation & Balanced Long-Horizon Training",
-            ha="left", va="center", fontsize=5.2, weight="bold", color=PAL["amber_dk"], zorder=3)
+    # ==================== TOP STRIP: ④ Unimodal Preservation & Balanced Training ====================
+    _rbox(ax, 12, 12, 1609, 178, PAL["zone_cream"], "#E6DEC8", r=10, lw=0.6, z=0)
+    ax.text(28, 32, "④  Unimodal Preservation & Zero-Leakage Balanced Training",
+            ha="left", va="center", fontsize=5.6, weight="bold", color=PAL["cream_dk"], zorder=3)
 
-    # Left: Domain-Balanced Sampling bars (zero val leakage)
-    _rbox(ax, 28, 66, 290, 112, "#FFFFFF", PAL["amber_ec"], r=10, lw=0.85, z=2)
-    for i, (h_b, col) in enumerate([(0.82, PAL["green_ec"]), (0.68, PAL["blue_ec"]),
-                                    (0.58, PAL["orange_ec"]), (0.52, PAL["pink_ec"])]):
-        ax.add_patch(Rectangle((48 + i * 32, 146 - 58 * h_b), 22, 58 * h_b, fc=col, ec="none", alpha=0.88, zorder=3))
-    ax.plot([42, 174], [96, 96], color=PAL["amber_dk"], ls="--", lw=0.85, zorder=4)  # repeat cap line
-    ax.text(244, 104, "Balanced\nSampling", ha="center", va="center", fontsize=5.0, weight="bold", color=PAL["ink"], linespacing=1.18, zorder=4)
-    ax.text(244, 148, "Zero-Val Leak", ha="center", va="center", fontsize=4.3, color=PAL["amber_dk"], zorder=4)
+    # Balanced Sampling mini bar chart
+    ax.plot([36, 174], [148, 148], color="#222222", lw=0.55, zorder=3)
+    for i, (h_b, col) in enumerate([(0.82, C.STACK_COLORS[0]), (0.70, C.STACK_COLORS[1]),
+                                    (0.60, C.STACK_COLORS[5]), (0.54, "#DF5951")]):
+        ax.add_patch(Rectangle((44 + i * 32, 148 - 64 * h_b), 22, 64 * h_b, fc=col, ec="#222222", lw=0.4, zorder=3))
+    ax.plot([36, 174], [96, 96], color=PAL["cream_dk"], ls=(0, (3, 2)), lw=0.75, zorder=4)
+    ax.text(262, 106, "Domain-Balanced\nSampling", ha="center", va="center", fontsize=5.0, weight="bold", color=PAL["ink"], linespacing=1.18, zorder=4)
+    ax.text(262, 148, "Zero validation exposure", ha="center", va="center", fontsize=4.25, color=PAL["cream_dk"], zorder=4)
 
-    # Center: 2-Stage Progressive Unfreeze & Layer-wise LR
-    _arrow(ax, 324, 122, 368, 122, color=PAL["amber_dk"], lw=1.2)
-    _rbox(ax, 374, 66, 444, 112, "#FFFFFF", PAL["amber_ec"], r=10, lw=0.85, z=2)
-    _rbox(ax, 392, 82, 168, 80, PAL["blue_bg"], PAL["blue_ec"], r=8, lw=0.8, z=3)
-    ax.text(476, 108, "Phase 1", ha="center", va="center", fontsize=5.2, weight="bold", color=PAL["blue_dk"], zorder=4)
-    ax.text(476, 138, "Freeze V/A · Adapter", ha="center", va="center", fontsize=4.4, color=PAL["sub"], zorder=4)
-    _arrow(ax, 566, 122, 608, 122, color=PAL["amber_dk"], lw=1.2)
-    _rbox(ax, 614, 82, 186, 80, PAL["pink_bg"], PAL["pink_ec"], r=8, lw=0.8, z=3)
-    ax.text(707, 108, "Phase 2 (30k)", ha="center", va="center", fontsize=5.2, weight="bold", color=PAL["pink_dk"], zorder=4)
-    ax.text(707, 138, "Unfreeze + Layer LR", ha="center", va="center", fontsize=4.4, color=PAL["sub"], zorder=4)
+    # Two-stage progressive unfreezing
+    _arrow(ax, 336, 118, 382, 118, color=PAL["cream_dk"], lw=1.15)
+    _rbox(ax, 388, 72, 176, 90, PAL["sky_bg"], PAL["blue_ec"], r=6, lw=0.65, z=3)
+    ax.text(476, 102, "Stage 1 (0–3k)", ha="center", va="center", fontsize=5.2, weight="bold", color=PAL["blue_dk"], zorder=4)
+    ax.text(476, 134, "Freeze V & A · Adapter", ha="center", va="center", fontsize=4.4, color=PAL["sub"], zorder=4)
+    _arrow(ax, 570, 118, 616, 118, color=PAL["cream_dk"], lw=1.15)
+    _rbox(ax, 622, 72, 194, 90, PAL["coral_bg"], PAL["coral_ec"], r=6, lw=0.65, z=3)
+    ax.text(719, 102, "Stage 2 (3k–30k)", ha="center", va="center", fontsize=5.2, weight="bold", color=PAL["coral_dk"], zorder=4)
+    ax.text(719, 134, "Differential unfreeze LR", ha="center", va="center", fontsize=4.4, color=PAL["sub"], zorder=4)
 
-    # Right: Frozen Unimodal Anchor (V0 / A0) -> L_anchor
-    _arrow(ax, 824, 122, 870, 122, color=PAL["amber_dk"], lw=1.2)
-    _rbox(ax, 876, 66, 728, 112, "#FFFFFF", PAL["amber_ec"], r=10, lw=0.85, z=2)
-    _net_box(ax, 896, 80, 152, 84, PAL["green_bg"], PAL["green_ec"], "V₀", fs=6.4, r=10, z=3)
-    _mini_padlock(ax, 1032, 92, s=11, col=PAL["amber_dk"], z=6)
-    _net_box(ax, 1068, 80, 152, 84, PAL["orange_bg"], PAL["orange_ec"], "A₀", fs=6.4, r=10, z=3)
-    _mini_padlock(ax, 1204, 92, s=11, col=PAL["amber_dk"], z=6)
-    _arrow(ax, 1228, 122, 1296, 122, color=PAL["amber_dk"], lw=1.25, ls="--")
-    _rbox(ax, 1302, 84, 282, 76, PAL["amber_bg"], PAL["amber_ec"], r=10, lw=0.9, z=3)
-    ax.text(1443, 110, "Anchor Fidelity ($\\mathcal{L}_{\\mathrm{anchor}}$)", ha="center", va="center",
-            fontsize=5.3, weight="bold", color=PAL["amber_dk"], zorder=4)
-    ax.text(1443, 140, "Prevents V/A forgetting", ha="center", va="center",
+    # Frozen unimodal anchors (V0, A0) -> L_anchor
+    _arrow(ax, 822, 118, 868, 118, color=PAL["cream_dk"], lw=1.15)
+    _trapezoid_net(ax, 876, 70, 132, 82, fc=PAL["blue_bg"], node_c1="#528FAD", node_c2="#72BCD5",
+                   label="", taper=0.14, direction="right", z=3)
+    ax.text(942, 166, "Frozen $V_0$", ha="center", va="center", fontsize=4.8, weight="bold", color=PAL["blue_dk"], zorder=5)
+    _mini_padlock(ax, 998, 80, s=10, col=PAL["cream_dk"], z=6)
+
+    _trapezoid_net(ax, 1034, 70, 132, 82, fc=PAL["amber_bg"], node_c1="#EF8A47", node_c2="#FFD06F",
+                   label="", taper=0.14, direction="right", z=3)
+    ax.text(1100, 166, "Frozen $A_0$", ha="center", va="center", fontsize=4.8, weight="bold", color=PAL["amber_dk"], zorder=5)
+    _mini_padlock(ax, 1156, 80, s=10, col=PAL["cream_dk"], z=6)
+
+    _arrow(ax, 1176, 114, 1252, 114, color=PAL["cream_dk"], lw=1.15, ls="--")
+    _rbox(ax, 1258, 72, 336, 88, "#FFFFFF", PAL["cream_ec"], r=7, lw=0.75, z=3)
+    ax.text(1426, 104, "Unimodal Anchor Fidelity ($\\mathcal{L}_{\\mathrm{anchor}}$)", ha="center", va="center",
+            fontsize=5.3, weight="bold", color=PAL["cream_dk"], zorder=4)
+    ax.text(1426, 136, "Preserves visual & acoustic effective rank", ha="center", va="center",
             fontsize=4.4, color=PAL["sub"], zorder=4)
 
-    # ==================== MAIN PANEL: Core FaVoR-VA (v2_p2_30k) ====================
-    _rbox(ax, 10, 210, 1613, 740, "#FDFBFC", PAL["gray_ec"], r=14, lw=0.9, z=0)
+    # ==================== MAIN PANEL: Core PG-AVJEPA (soft MARS-style zone tints) ====================
+    # Subtle zone backdrops (pure MARS Fig. 5 aesthetic!)
+    _rbox(ax, 12, 212, 1040, 412, "#FAFBFD", "#E2E6EC", r=10, lw=0.55, z=0)   # Online encoding stream
+    _rbox(ax, 12, 646, 1040, 300, PAL["zone_blue"], "#D5E2EE", r=10, lw=0.55, z=0)  # EMA target stream
+    _rbox(ax, 1074, 212, 547, 344, PAL["zone_rose"], "#EBD8D6", r=10, lw=0.55, z=0) # ② Anti-collapse SSL
+    _rbox(ax, 1074, 578, 547, 368, PAL["zone_teal"], "#CFE6E3", r=10, lw=0.55, z=0) # ③ Physical prior guidance
 
-    # --- COLUMN 1: Cross-Modal Masking & Modality Dropout (Innovation #2) ---
-    _rbox(ax, 24, 226, 266, 32, PAL["purple_bg"], PAL["purple_ec"], r=9, lw=0.75, z=2)
-    ax.text(40, 242, "② Staggered Mask & Drop", ha="left", va="center",
-            fontsize=5.2, weight="bold", color=PAL["purple_dk"], zorder=3)
+    # --- COLUMN 1: Inputs (Staggered Mask & Modality Dropout) ---
+    ax.text(26, 236, "②  Staggered Mask & Drop", ha="left", va="center",
+            fontsize=5.3, weight="bold", color=PAL["lav_dk"], zorder=3)
+    _frame_stack(ax, 34, 272, 104, 106, n=3, fc="#FFFFFF", ec="#444444", mask_quad=True, z=3)
+    _wave(ax, 148, 286, 134, 78, color=PAL["blue_ec"], mask=[(0.12, 0.36), (0.68, 0.86)], lw=0.9, z=3)
+    ax.text(158, 404, "Global view (6 s) · misaligned span mask", ha="center", va="center",
+            fontsize=4.65, weight="bold", color=PAL["ink"], zorder=4)
+    _rbox(ax, 28, 428, 260, 36, PAL["lav_bg"], PAL["lav_ec"], r=6, lw=0.65, ls="--", z=3)
+    ax.text(158, 446, "Modality drop ($p_V=0.20, p_A=0.20$)", ha="center", va="center",
+            fontsize=4.4, weight="bold", color=PAL["lav_dk"], zorder=4)
+    _rbox(ax, 28, 476, 260, 36, "#FFFFFF", PAL["lav_ec"], r=6, lw=0.65, z=3)
+    ax.text(158, 494, "+ Multi-scale local views (2 × 2 s)", ha="center", va="center",
+            fontsize=4.5, weight="bold", color=PAL["lav_dk"], zorder=4)
 
-    # Online Global View (Green border, staggered masked face + wave)
-    _rbox(ax, 24, 274, 266, 250, "#FFFFFF", PAL["green_ec"], r=12, lw=1.15, z=2)
-    _frame_stack(ax, 44, 294, 94, 94, n=3, fc="#F8EDE8", ec="#555555", mask_quad=True, z=3)
-    _wave(ax, 148, 304, 128, 76, color="#3B74B4", mask=[(0.12, 0.36), (0.68, 0.86)], lw=0.9, z=3)
-    ax.text(157, 412, "Global (6 s) · Misaligned Mask", ha="center", va="center",
-            fontsize=4.6, weight="bold", color=PAL["green_dk"], zorder=4)
-    # Modality Dropout pill
-    _rbox(ax, 54, 434, 206, 36, PAL["purple_bg"], PAL["purple_ec"], r=8, lw=0.8, ls="--", z=3)
-    ax.text(157, 452, "Modality Dropout (V / A)", ha="center", va="center",
-            fontsize=4.6, weight="bold", color=PAL["purple_dk"], zorder=4)
-    # Mini Local Views strip inside
-    _rbox(ax, 40, 480, 234, 34, "#FAF7FD", PAL["purple_ec"], r=7, lw=0.75, z=3)
-    ax.text(157, 497, "+ Local Views (2×2 s)", ha="center", va="center",
-            fontsize=4.6, weight="bold", color=PAL["purple_dk"], zorder=4)
+    # Bottom EMA Target Branch (clean unmasked inputs -> EMA teacher trapezoid)
+    ax.text(28, 672, "Stop-Gradient EMA Teacher Branch", ha="left", va="center",
+            fontsize=5.4, weight="bold", color=PAL["blue_dk"], zorder=3)
+    _frame_stack(ax, 38, 704, 98, 100, n=3, fc="#FFFFFF", ec="#444444", z=3)
+    _wave(ax, 148, 718, 130, 74, color=PAL["blue_ec"], lw=0.95, z=3)
+    ax.text(158, 828, "Unmasked global view (6 s)", ha="center", va="center",
+            fontsize=4.65, color=PAL["sub"], zorder=4)
 
-    # Bottom EMA Target Input (Unmasked clean Global View -> EMA Target Branch, from Fig2 Page 5 bottom!)
-    _rbox(ax, 24, 650, 266, 278, "#F5F7FC", PAL["blue_ec"], r=12, lw=1.1, ls="--", z=2)
-    ax.text(157, 676, "Clean Global View", ha="center", va="center",
-            fontsize=5.0, weight="bold", color=PAL["blue_dk"], zorder=4)
-    _frame_stack(ax, 46, 702, 92, 92, n=3, fc="#F8EDE8", ec="#555555", z=3)
-    _wave(ax, 148, 712, 126, 72, color="#3B74B4", lw=0.95, z=3)
-    _rbox(ax, 50, 820, 214, 84, PAL["blue_bg"], PAL["blue_ec"], r=10, lw=0.95, z=3)
-    ax.text(157, 850, "EMA Target Branch", ha="center", va="center",
-            fontsize=5.4, weight="bold", color=PAL["blue_dk"], zorder=4)
-    ax.text(157, 880, "stop-gradient", ha="center", va="center",
-            fontsize=4.6, style="italic", color=PAL["sub"], zorder=4)
+    _arrow(ax, 286, 756, 344, 756, color=PAL["blue_dk"], lw=1.15)
+    _trapezoid_net(ax, 352, 698, 220, 116, fc="#D3E2F2", node_c1="#528FAD", node_c2="#C4ABE9",
+                   label="EMA Teacher (FaVoR-V / A + Adapter)", sub="τ: 0.996 → 0.9995 (stop-gradient)",
+                   fs=5.1, taper=0.14, direction="right", z=3)
 
-    # --- COLUMN 2: Multi-Layer Fusion & Structured Token Compression (Innovation #1) ---
-    _rbox(ax, 326, 226, 515, 32, PAL["green_bg"], PAL["green_ec"], r=9, lw=0.75, z=2)
-    ax.text(342, 242, "① Multi-Layer Fusion & Structured Token Compression",
-            ha="left", va="center", fontsize=5.1, weight="bold", color=PAL["green_dk"], zorder=3)
+    # --- COLUMN 2: ① Multi-Layer Fusion & Structured Token Compression ---
+    ax.text(344, 236, "①  Multi-Layer Fusion & Anatomically Structured Compression", ha="left", va="center",
+            fontsize=5.3, weight="bold", color=PAL["blue_dk"], zorder=3)
 
-    _arrow(ax, 294, 350, 336, 350, lw=1.3)
-    _arrow(ax, 294, 494, 336, 514, lw=1.3)
+    _arrow(ax, 288, 344, 336, 344, lw=1.15)
+    _arrow(ax, 288, 494, 336, 514, lw=1.15)
 
-    # Visual branch: FaVoR-V (multi-layer taps) -> 2D Gaussian Spatial Query Cross-Attn -> Green tokens
-    _net_box(ax, 342, 286, 174, 128, PAL["green_bg"], PAL["green_ec"], "FaVoR-V", fs=6.8, r=12, z=3, sub="Σ wₗ Layer l")
-    _arrow(ax, 520, 350, 558, 350, lw=1.2)
-    _rbox(ax, 562, 280, 170, 142, "#FFFFFF", PAL["green_ec"], r=10, lw=0.95, z=2)
-    _frame_stack(ax, 586, 292, 68, 68, n=1, fc="#F8EDE8", ec="#555555", gauss=True, z=3)
-    _rbox(ax, 662, 304, 58, 42, PAL["green_bg"], PAL["green_ec"], r=6, lw=0.75, z=3)
-    ax.text(691, 325, "⊥ Q", ha="center", va="center", fontsize=5.2, weight="bold", color=PAL["green_dk"], zorder=4)
-    ax.text(647, 382, "2D Gauss. Query", ha="center", va="center", fontsize=4.6, weight="bold", color=PAL["green_dk"], zorder=4)
-    ax.text(647, 404, "Ortho. Cross-Attn", ha="center", va="center", fontsize=4.2, color=PAL["sub"], zorder=4)
+    # Video encoder trapezoid -> 4-Query Spatial Cross-Attn (real 68-pt + warm attention)
+    _trapezoid_net(ax, 342, 276, 174, 114, fc=PAL["blue_bg"], node_c1="#528FAD", node_c2="#72BCD5",
+                   label="FaVoR-V", sub="Σ wₗ Layer l", fs=5.8, taper=0.14, direction="right", z=3)
+    _arrow(ax, 522, 334, 560, 334, lw=1.1)
+    _rbox(ax, 566, 268, 172, 144, "#FFFFFF", "#CFD8E3", r=7, lw=0.65, z=2)
+    _frame_stack(ax, 584, 278, 72, 74, n=1, fc="#FFFFFF", ec="#444444", gauss=True, z=3)
+    _rbox(ax, 666, 294, 58, 42, PAL["sky_bg"], PAL["blue_ec"], r=5, lw=0.65, z=3)
+    ax.text(695, 315, "⊥ Q₄", ha="center", va="center", fontsize=5.1, weight="bold", color=PAL["blue_dk"], zorder=4)
+    ax.text(652, 376, "2D Gaussian Queries", ha="center", va="center", fontsize=4.65, weight="bold", color=PAL["ink"], zorder=4)
+    ax.text(652, 398, "Orthogonal spatial attn.", ha="center", va="center", fontsize=4.2, color=PAL["sub"], zorder=4)
 
-    # Audio branch: FaVoR-A (multi-layer taps) -> VAD-Guided Window Query -> Orange tokens
-    _net_box(ax, 342, 452, 174, 128, PAL["orange_bg"], PAL["orange_ec"], "FaVoR-A", fs=6.8, r=12, z=3, sub="Σ wₗ Layer l")
-    _arrow(ax, 520, 516, 558, 516, lw=1.2)
-    _rbox(ax, 562, 446, 170, 142, "#FFFFFF", PAL["orange_ec"], r=10, lw=0.95, z=2)
-    _wave(ax, 578, 464, 138, 54, color="#3B74B4", vad=True, lw=0.95, z=3)
-    ax.text(647, 544, "VAD Window Query", ha="center", va="center", fontsize=4.6, weight="bold", color=PAL["orange_dk"], zorder=4)
-    ax.text(647, 566, "Energy-Guided", ha="center", va="center", fontsize=4.2, color=PAL["sub"], zorder=4)
+    # Audio encoder trapezoid -> VAD-Guided Window Compression
+    _trapezoid_net(ax, 342, 444, 174, 114, fc=PAL["amber_bg"], node_c1="#EF8A47", node_c2="#FFD06F",
+                   label="FaVoR-A", sub="Σ wₗ Layer l", fs=5.8, taper=0.14, direction="right", z=3)
+    _arrow(ax, 522, 502, 560, 502, lw=1.1)
+    _rbox(ax, 566, 438, 172, 144, "#FFFFFF", "#E6D4C2", r=7, lw=0.65, z=2)
+    _wave(ax, 582, 456, 140, 56, color=PAL["blue_ec"], vad=True, lw=0.9, z=3)
+    ax.text(652, 538, "VAD Window Queries", ha="center", va="center", fontsize=4.65, weight="bold", color=PAL["ink"], zorder=4)
+    ax.text(652, 560, "Voice-activity guided", ha="center", va="center", fontsize=4.2, color=PAL["sub"], zorder=4)
 
-    # EMA momentum dashed arrow from online encoders down to EMA Target Branch
-    _arrow(ax, 428, 584, 210, 818, color=PAL["blue_dk"], lw=1.15, ls="--", rad=0.14)
-    ax.text(352, 706, "EMA", ha="center", va="center", fontsize=5.0, weight="bold", color=PAL["blue_dk"], zorder=5)
+    # Momentum EMA vertical dashed link
+    _arrow(ax, 428, 606, 428, 692, color=PAL["blue_dk"], lw=1.1, ls="--")
+    ax.text(440, 650, "EMA", ha="left", va="center", fontsize=4.8, weight="bold", color=PAL["blue_dk"], zorder=5)
 
-    # --- COLUMN 3: Compressed Token Bars -> Vertical Pink V-A Adapter (Fig2 Page 6 signature!) ---
-    _arrow(ax, 736, 350, 774, 350, lw=1.2)
-    _arrow(ax, 736, 516, 774, 516, lw=1.2)
-    _token_bar(ax, 780, 290, 26, 124, 6, PAL["green_bg"], PAL["green_dk"], masked=(1, 4), lw=0.55, z=4)
-    _token_bar(ax, 780, 452, 26, 124, 6, PAL["orange_bg"], PAL["orange_dk"], masked=(2,), lw=0.55, z=4)
+    # --- COLUMN 3: Token bars -> Tapered Bi-Cross V-A Adapter -> Fused Latent ---
+    _arrow(ax, 742, 338, 774, 338, lw=1.1)
+    _arrow(ax, 742, 506, 774, 506, lw=1.1)
+    _token_bar(ax, 780, 276, 26, 124, 6, PAL["blue_bg"], PAL["blue_dk"], masked=(1, 4), lw=0.5, z=4)
+    _token_bar(ax, 780, 444, 26, 124, 6, PAL["amber_bg"], PAL["amber_dk"], masked=(2,), lw=0.5, z=4)
 
-    _arrow(ax, 812, 434, 852, 434, lw=1.35)
-    _rbox(ax, 858, 282, 84, 304, PAL["pink_bg"], PAL["pink_ec"], r=14, lw=1.2, z=3)
-    ax.text(900, 434, "V-A Adapter", ha="center", va="center", rotation=90,
-            fontsize=6.8, weight="bold", color=PAL["ink"], zorder=4)
+    _arrow(ax, 812, 422, 848, 422, lw=1.2)
+    _trapezoid_net(ax, 854, 276, 90, 292, fc=PAL["peach_bg"], node_c1="#DF5951", node_c2="#C4ABE9",
+                   label="", taper=0.09, direction="right", z=3)
+    ax.text(899, 422, "Bi-Cross V–A Adapter", ha="center", va="center", rotation=90,
+            fontsize=6.2, weight="bold", color=PAL["ink"], zorder=5)
 
-    # Fused tokens output from V-A Adapter
-    _arrow(ax, 948, 434, 988, 434, lw=1.35)
-    _token_bar(ax, 994, 314, 30, 240, 8, PAL["pink_bg"], PAL["pink_dk"], lw=0.65, z=4)
+    _arrow(ax, 950, 422, 984, 422, lw=1.2)
+    _token_bar(ax, 990, 304, 30, 236, 8, PAL["coral_bg"], PAL["coral_dk"], lw=0.55, z=4)
 
-    # Target EMA tokens bar at bottom (clean, unmasked)
-    _arrow(ax, 294, 862, 988, 862, color=PAL["blue_dk"], lw=1.15, ls="--")
-    _token_bar(ax, 994, 756, 30, 168, 6, PAL["blue_bg"], PAL["blue_dk"], lw=0.65, z=4)
-    ax.text(1009, 738, "$z_{\\mathrm{EMA}}$", ha="center", va="center", fontsize=5.2, weight="bold", color=PAL["blue_dk"], zorder=5)
+    # EMA target latent vector at bottom
+    _arrow(ax, 580, 756, 984, 756, color=PAL["blue_dk"], lw=1.15, ls="--")
+    _token_bar(ax, 990, 692, 30, 152, 6, PAL["blue_bg"], PAL["blue_dk"], lw=0.55, z=4)
+    ax.text(1005, 674, "$z_{\\mathrm{EMA}}$", ha="center", va="center", fontsize=5.4, weight="bold", color=PAL["blue_dk"], zorder=5)
 
-    # --- COLUMN 4: Multi-Objective Supervision (Innovations #2 & #3) ---
-    # Top card: ② Anti-Collapse SSL (Token Invariance + Global-Local MSE + Dual-Level SIGReg)
-    _arrow(ax, 1030, 380, 1110, 380, color=PAL["blue_dk"], lw=1.35)
-    _arrow(ax, 1028, 796, 1112, 470, color=PAL["blue_dk"], lw=1.15, ls="--", rad=-0.10)
+    # --- COLUMN 4 TOP: ② Multi-Scale & Anti-Collapse SSL ---
+    _arrow(ax, 1026, 376, 1086, 376, color=PAL["coral_dk"], lw=1.25)
+    _arrow(ax, 1026, 738, 1088, 464, color=PAL["blue_dk"], lw=1.1, ls="--", rad=-0.08)
 
-    _rbox(ax, 1118, 268, 482, 266, "#FFFFFF", PAL["blue_ec"], r=14, lw=1.1, z=2)
-    _rbox(ax, 1134, 280, 450, 32, PAL["blue_bg"], PAL["blue_ec"], r=8, lw=0.75, z=3)
-    ax.text(1359, 296, "② Multi-Scale & Anti-Collapse SSL", ha="center", va="center",
-            fontsize=5.3, weight="bold", color=PAL["blue_dk"], zorder=4)
+    ax.text(1094, 236, "②  Multi-Scale Latent Prediction & Dual-Level SIGReg",
+            ha="left", va="center", fontsize=5.3, weight="bold", color=PAL["coral_dk"], zorder=4)
 
-    # Visual Global+Local Token Invariance + Dual-Level SIGReg (2 crisp sub-blocks)
-    _mse_sigreg_block(ax, 1138, 326, 206, 192, title="Global–Local + Token Inv.", z=3)
+    _mse_sigreg_block(ax, 1094, 266, 238, 266, title="Global–Local + Token Invariance", z=3)
 
-    _rbox(ax, 1364, 326, 218, 192, "#F6FAF9", PAL["blue_ec"], r=10, lw=0.85, z=3)
-    ax.text(1473, 350, "Dual-Level SIGReg", ha="center", va="center",
-            fontsize=5.0, weight="bold", color=PAL["blue_dk"], zorder=4)
-    # Mini isotropic sphere scatter graphic
-    cx_s, cy_s, rad_s = 1473, 424, 42
-    ax.add_patch(Circle((cx_s, cy_s), rad_s, fc=PAL["blue_bg"], ec=PAL["blue_dk"], lw=0.9, ls="--", zorder=4))
+    # Dual-Level SIGReg: MARS-style Gaussian isotropic density contours + scatter
+    _rbox(ax, 1352, 266, 250, 266, "#FFFFFF", "#E0D4D4", r=7, lw=0.65, z=3)
+    ax.text(1477, 290, "Dual-Level SIGReg", ha="center", va="center",
+            fontsize=5.1, weight="bold", color=PAL["coral_dk"], zorder=4)
+    cx_s, cy_s = 1477, 396
+    for rad_c, alpha_c, ls_c in [(68, 0.25, ":"), (46, 0.45, "--"), (24, 0.65, "--")]:
+        ax.add_patch(Circle((cx_s, cy_s), rad_c, fc="none", ec=PAL["blue_ec"], lw=0.7, ls=ls_c, alpha=alpha_c + 0.25, zorder=4))
+    ax.plot([cx_s - 76, cx_s + 76], [cy_s, cy_s], color="#CCCCCC", lw=0.45, zorder=3)
+    ax.plot([cx_s, cx_s], [cy_s - 76, cy_s + 76], color="#CCCCCC", lw=0.45, zorder=3)
     rng = np.random.default_rng(12)
-    ang = rng.uniform(0, 2 * np.pi, 22)
-    rr = rng.uniform(4, rad_s - 6, 22)
-    ax.scatter(cx_s + rr * np.cos(ang), cy_s + rr * np.sin(ang), s=8.5, c=PAL["blue_dk"], alpha=0.82, zorder=5)
-    ax.text(1473, 492, "Token + Clip Full-Rank", ha="center", va="center",
-            fontsize=4.5, color=PAL["sub"], zorder=4)
+    sx = rng.normal(0, 24, 34).clip(-62, 62)
+    sy = rng.normal(0, 24, 34).clip(-62, 62)
+    ax.scatter(cx_s + sx, cy_s + sy, s=9.0, c=PAL["blue_ec"], edgecolors=PAL["blue_dk"], linewidths=0.35, alpha=0.82, zorder=5)
+    ax.text(1477, 496, "Isotropic $\\mathcal{N}(0, I)$ · Token + Clip", ha="center", va="center",
+            fontsize=4.55, color=PAL["sub"], zorder=4)
 
-    # Bottom card: ③ Physical Priors (Facial Geometry + Vocal Prosody)
-    _arrow(ax, 1030, 502, 1110, 686, color=PAL["teal_dk"], lw=1.35, rad=-0.08)
+    # --- COLUMN 4 BOTTOM: ③ Physical Prior Guidance ---
+    _arrow(ax, 1026, 488, 1086, 684, color=PAL["teal_dk"], lw=1.25, rad=-0.06)
+    ax.text(1094, 604, "③  Physical-Prior Supervision (FACS & Speech Prosody)",
+            ha="left", va="center", fontsize=5.3, weight="bold", color=PAL["teal_dk"], zorder=4)
 
-    _rbox(ax, 1118, 566, 482, 356, "#FFFFFF", PAL["teal_ec"], r=14, lw=1.1, z=2)
-    _rbox(ax, 1134, 580, 450, 32, PAL["teal_bg"], PAL["teal_ec"], r=8, lw=0.75, z=3)
-    ax.text(1359, 596, "③ Physical Prior Guidance", ha="center", va="center",
-            fontsize=5.3, weight="bold", color=PAL["teal_dk"], zorder=4)
+    # Facial Geometry sub-panel (real 68-pt clinical landmarks + geometry chords)
+    _rbox(ax, 1094, 634, 246, 290, "#FFFFFF", "#C6DFDC", r=7, lw=0.65, z=3)
+    _frame_stack(ax, 1142, 654, 150, 158, n=1, fc="#FFFFFF", ec="#444444", landmarks=True, z=4)
+    ax.text(1217, 844, "Facial Geometry (16-dim)", ha="center", va="center",
+            fontsize=5.1, weight="bold", color=PAL["teal_dk"], zorder=4)
+    ax.text(1217, 876, "68-pt landmarks · IOD · MAR · motion", ha="center", va="center",
+            fontsize=4.35, color=PAL["sub"], zorder=4)
 
-    # Left sub-card: Facial Geometry (face + landmark dots)
-    _rbox(ax, 1138, 630, 212, 268, "#F7FCFC", PAL["teal_ec"], r=10, lw=0.85, z=3)
-    _frame_stack(ax, 1184, 654, 120, 126, n=1, fc="#F8EDE8", ec="#555555", landmarks=True, z=4)
-    ax.text(1244, 816, "Facial Geometry", ha="center", va="center",
-            fontsize=5.2, weight="bold", color=PAL["teal_dk"], zorder=4)
-    ax.text(1244, 850, "Landmarks · Micro-Action", ha="center", va="center",
-            fontsize=4.4, color=PAL["sub"], zorder=4)
-
-    # Right sub-card: Vocal Prosody (F0 pitch curve + energy bars)
-    _rbox(ax, 1370, 630, 212, 268, "#F7FCFC", PAL["teal_ec"], r=10, lw=0.85, z=3)
-    # Mini F0 pitch contour + energy bars
-    px_c = np.linspace(1392, 1560, 50)
-    py_c = 712 - 28 * np.sin(np.linspace(0.3, 2.8 * np.pi, 50))
-    ax.plot(px_c, py_c, color=PAL["teal_dk"], lw=1.4, zorder=4)
-    for k, eh in enumerate([0.35, 0.72, 0.90, 0.48, 0.80, 0.55, 0.40]):
-        ax.add_patch(Rectangle((1398 + k * 22, 780 - 38 * eh), 14, 38 * eh, fc=PAL["orange_ec"], alpha=0.75, zorder=3))
-    ax.text(1476, 816, "Vocal Prosody", ha="center", va="center",
-            fontsize=5.2, weight="bold", color=PAL["teal_dk"], zorder=4)
-    ax.text(1476, 850, "Energy · Spectral · VAD", ha="center", va="center",
-            fontsize=4.4, color=PAL["sub"], zorder=4)
+    # Vocal Prosody sub-panel (clean STFT energy bars + pitch contour + VAD window)
+    _rbox(ax, 1358, 634, 244, 290, "#FFFFFF", "#C6DFDC", r=7, lw=0.65, z=3)
+    ax.add_patch(Rectangle((1392, 672), 68, 126, fc="#FFE6B7", ec="none", alpha=0.55, zorder=3))
+    ax.add_patch(Rectangle((1494, 672), 74, 126, fc="#FFE6B7", ec="none", alpha=0.55, zorder=3))
+    ax.plot([1380, 1582], [798, 798], color="#222222", lw=0.55, zorder=4)
+    for k, eh in enumerate([0.32, 0.70, 0.88, 0.44, 0.22, 0.78, 0.60, 0.42]):
+        ax.add_patch(Rectangle((1388 + k * 23, 798 - 64 * eh), 15, 64 * eh,
+                               fc=C.STACK_COLORS[5], ec="#222222", lw=0.38, alpha=0.88, zorder=4))
+    px_c = np.linspace(1386, 1574, 60)
+    py_c = 718 - 28 * np.sin(np.linspace(0.2, 2.7 * np.pi, 60))
+    ax.plot(px_c, py_c, color=PAL["teal_dk"], lw=1.45, zorder=5)
+    ax.text(1480, 844, "Vocal Prosody (6-dim)", ha="center", va="center",
+            fontsize=5.1, weight="bold", color=PAL["teal_dk"], zorder=4)
+    ax.text(1480, 876, "log-RMS · ΔE · centroid · flux · VAD", ha="center", va="center",
+            fontsize=4.35, color=PAL["sub"], zorder=4)

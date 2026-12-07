@@ -116,28 +116,27 @@ def draw_panel_d_tsne(cv):
         ax.set_yticks([])
         for sp in ax.spines.values():
             sp.set_edgecolor("#CCCCCC")
+            sp.set_linestyle("--")
             sp.set_linewidth(0.55)
-        ax.set_facecolor("#FCFCFD")
+        ax.set_facecolor("white")
         ax.text(0.97, 0.94, f"Sil={entry['sil']:.2f}", transform=ax.transAxes,
-                ha="right", va="top", fontsize=4.3, color="#333333",
-                bbox=dict(boxstyle="round,pad=0.14", fc="white", ec="none", alpha=0.80))
+                ha="right", va="top", fontsize=4.3, color="#222222",
+                bbox=dict(boxstyle="square,pad=0.10", fc="white", ec="none", alpha=0.82))
 
-    # Bottom-right 2-column legend card
+    # Bottom-right clean MARS Fig. 3d-style legend (pure white, no heavy card border)
     lx0, ly0 = 56 + 4 * (col_w + gap_x), 1072 + 2 * (row_h + gap_y)
     lx1, ly1 = lx0 + 2 * col_w + gap_x, ly0 + row_h
-    cv.rounded(lx0, ly0, lx1, ly1, fc="#FAFBFD", ec="#CCCCCC", r=10, lw=0.65, z=-2)
     cx_l = (lx0 + lx1) / 2
-    cv.text(cx_l, ly0 + 36, f"Clinical Embedding t-SNE — RESULT Total (n = {n_ref} sessions)",
+    cv.text(cx_l, ly0 + 36, f"Clinical embedding t-SNE — RESULT Total (n = {n_ref} sessions)",
             fontsize=5.6, weight="bold", color="#1A1A1A")
     cv.text(cx_l, ly0 + 68, "Session-level penultimate features (L2-normalized, PCA-init t-SNE)",
             fontsize=4.6, color="#555555")
-    # Class swatches
     for idx, (cls_id, (lbl, col)) in enumerate(TSNE_CLASS_STYLE.items()):
         sx = lx0 + 115 + idx * 275
-        sy = ly0 + 116
-        cv.px.add_patch(Circle((sx, sy), 9.5, fc=col, ec="white", lw=0.8, zorder=3))
-        cv.text(sx + 18, sy, lbl, ha="left", fontsize=5.3, weight="bold", color="#222222")
-    cv.text(cx_l, ly0 + 162, "Sil = Silhouette separation index (higher = cleaner clinical clustering)",
+        sy = ly0 + 114
+        cv.px.add_patch(Circle((sx, sy), 9.0, fc=col, ec=C.darken(col, 0.72), lw=0.6, zorder=3))
+        cv.text(sx + 18, sy, lbl, ha="left", fontsize=5.3, weight="bold", color="#1A1A1A")
+    cv.text(cx_l, ly0 + 158, "Sil = Silhouette separation index (higher = cleaner clinical clustering)",
             fontsize=4.5, color="#555555", style="italic")
 
 
