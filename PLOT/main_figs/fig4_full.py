@@ -60,26 +60,10 @@ SHORT_35 = {
     "Social-MAE (Domain Adaption from Scratch)": "Social-MAE (DA-S)",
 }
 
-# Strictly locked to common.py STACK_COLORS & REF_COLORS (imported by supp_figs too)
-GRP_COLORS = {
-    "Healthy Control": C.STACK_COLORS[0],   # #528FAD
-    "Overall Disorder": "#DF5951",          # FaVoR crimson
-    "Depression": "#DF5951",                # FaVoR crimson
-    "Anxiety": C.STACK_COLORS[5],           # #EF8A47
-    "Suicidal Ideation": "#C4ABE9",         # REF_COLORS[7]
-    "Sleep Problems": C.STACK_COLORS[1],    # #72BCD5
-}
-
-SHAP_COLORS = {
-    "Vocal": C.STACK_COLORS[5],             # #EF8A47
-    "Facial": C.STACK_COLORS[1],            # #72BCD5
-    "AV": C.STACK_COLORS[0],                # #528FAD
-    "Temporal": C.STACK_COLORS[4],          # #FFD06F
-}
-
-ATTN_CMAP = LinearSegmentedColormap.from_list(
-    "favor_attn", ["#FFFFFF", "#FFF5DC", "#FFE6B7", "#FFD06F", "#EF8A47", "#DF5951"]
-)
+# Strictly imported from common.py unified Fig. 1b spectrum
+GRP_COLORS = C.GRP_COLORS
+SHAP_COLORS = C.SHAP_COLORS
+ATTN_CMAP = C.ATTN_CMAP
 
 _FACE68_POLYLINES = [
     (list(range(0, 17)), False),
@@ -140,15 +124,15 @@ def main():
         ax.text(i, base + 0.9, f"{base:.1f}", ha="center", va="bottom",
                 fontsize=4.2 if not is_favor else 4.7,
                 weight="bold" if is_favor else "normal",
-                color="#B83830" if is_favor else "#444444", zorder=4)
+                color=C.UNI["coral_deep"] if is_favor else "#444444", zorder=4)
 
     for sep in (13.5, 25.5):
         ax.axvline(sep, color="#999999", ls=(0, (3, 3)), lw=0.75, zorder=1)
 
     groups = [
-        (0, 13, "Audio models (n = 14)", "#FFF4DF", "#E5C98B"),
-        (14, 25, "Video models (n = 12)", "#E7F2F8", "#A5C7DA"),
-        (26, 34, "Audio-visual models (n = 9)", "#FCECEB", "#E6ADA8"),
+        (0, 13, "Audio models (n = 14)", C.UNI["aqua_tint"], C.UNI["aqua"]),
+        (14, 25, "Video models (n = 12)", C.UNI["peach_tint"], C.UNI["peach_mid"]),
+        (26, 34, "Audio-visual models (n = 9)", C.UNI["rose_tint"], C.UNI["rose"]),
     ]
     n_tot = len(MODELS_35)
     ax_x0, ax_x1 = 102, 1906
@@ -168,7 +152,7 @@ def main():
     for tick, m in zip(ax.get_xticklabels(), MODELS_35):
         if m.startswith("FaVoR"):
             tick.set_fontweight("bold")
-            tick.set_color("#B83830")
+            tick.set_color(C.UNI["coral_deep"])
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
 
@@ -340,13 +324,13 @@ def main():
     hc_dle = traj_vdb["Healthy Control"]["late_minus_early"]
     dp_dle = traj_vdb["Depression"]["late_minus_early"]
     ax_e.text(0.03, 0.95, f"Control late–early warmup: +{hc_dle:.2f} dB (P = 5.5×10⁻⁷)",
-              transform=ax_e.transAxes, fontsize=4.9, color="#2C6582", ha="left", va="top")
+              transform=ax_e.transAxes, fontsize=4.9, color=C.UNI["aqua_deep"], ha="left", va="top")
     ax_e.text(0.03, 0.87, f"Depression late–early: {dp_dle:+.2f} dB (P = 0.41, reading fatigue)",
-              transform=ax_e.transAxes, fontsize=4.9, color="#B83830", ha="left", va="top")
+              transform=ax_e.transAxes, fontsize=4.9, color=C.UNI["rose_deep"], ha="left", va="top")
     ax_e.text(0.97, 0.95, f"Frozen OOF AUROC = {auc_tot:.3f}",
               transform=ax_e.transAxes, fontsize=4.8, color="#333333", ha="right", va="top")
 
-    ax_e.set(xlim=(0.75, 8.25), ylim=(-0.50, 1.48))
+    ax_e.set(xlim=(0.75, 8.25), ylim=(-0.50, 1.58))
     ax_e.set_xticks(xs_t)
     ax_e.set_xticklabels([f"Clip {i}" for i in xs_t], fontsize=5.3)
     ax_e.set_yticks([-0.4, 0.0, 0.4, 0.8, 1.2])

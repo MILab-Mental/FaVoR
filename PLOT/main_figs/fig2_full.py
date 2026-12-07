@@ -93,10 +93,10 @@ def _draw_panel_b_saliency(cv):
         C.Rectangle((lx0, ly0), lx1 - lx0, ly1 - ly0, fc="#595B5E", ec="none", zorder=1)
     )
     leg_items = [
-        ("#32CC6C", f"Q1 Upper / brow ({reg['Q1']['upper']*100:.0f}%)"),
-        ("#46D5C1", f"Q2 Mid / orbital ({reg['Q2']['center']*100:.0f}%)"),
-        ("#DF5951", f"Q3 Lower / mouth ({reg['Q3']['lower']*100:.0f}%)"),
-        ("#C4ABE9", f"Q4 Head posture ({reg['Q4']['border']*100:.0f}%)"),
+        (C.UNI["sage_mid"], f"Q1 Upper / brow ({reg['Q1']['upper']*100:.0f}%)"),
+        (C.UNI["aqua_mid"], f"Q2 Mid / orbital ({reg['Q2']['center']*100:.0f}%)"),
+        (C.UNI["rose_mid"], f"Q3 Lower / mouth ({reg['Q3']['lower']*100:.0f}%)"),
+        (C.UNI["lavender_mid"], f"Q4 Head posture ({reg['Q4']['border']*100:.0f}%)"),
     ]
     cv.px.text(lx0 + 18, ly0 + 28, "FaVoR-VA spatial queries", fontsize=4.9, fontweight="bold",
                color="white", ha="left", va="center", zorder=3)
@@ -132,12 +132,12 @@ def _draw_panel_b_saliency(cv):
         q1 = sp[0] / max(float(sp[0].max()), 1e-5)
         q2 = sp[1] / max(float(sp[1].max()), 1e-5)
         q3 = sp[2] / max(float(sp[2].max()), 1e-5)
-        # Clean MARS-style semi-transparent anatomical color blend (Q1 green, Q2 teal, Q3 crimson)
+        # Unified Fig. 1b soft anatomical blend (Q1 sage, Q2 aqua, Q3 coral-rose)
         ov = np.zeros((7, 7, 4), dtype=np.float32)
-        ov[..., 0] = np.clip(q3 * 0.90 + q1 * 0.16, 0, 1)
-        ov[..., 1] = np.clip(q1 * 0.84 + q2 * 0.72 + q3 * 0.18, 0, 1)
-        ov[..., 2] = np.clip(q2 * 0.85 + q3 * 0.20, 0, 1)
-        ov[..., 3] = np.clip(np.maximum.reduce([q1, q2, q3]) * 0.60, 0, 0.62)
+        ov[..., 0] = np.clip(q3 * 0.84 + q1 * 0.54 + q2 * 0.45, 0, 1)
+        ov[..., 1] = np.clip(q1 * 0.76 + q2 * 0.73 + q3 * 0.45, 0, 1)
+        ov[..., 2] = np.clip(q2 * 0.75 + q1 * 0.51 + q3 * 0.51, 0, 1)
+        ov[..., 3] = np.clip(np.maximum.reduce([q1, q2, q3]) * 0.62, 0, 0.64)
         ax_bot.imshow(ov, interpolation="bicubic", extent=(0, 224, 224, 0))
         ax_bot.axis("off")
         if i == 0:

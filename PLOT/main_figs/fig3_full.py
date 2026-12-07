@@ -15,14 +15,20 @@ PANEL_C = [("RESULT Total", "RESULT-total"), ("RESULT Depr.", "RESULT-Depression
            ("RESULT Anx.", "RESULT-Anxiety")]
 
 TSNE_TASK = "RESULT-total"
-TSNE_CLASS_STYLE = {
-    0: ("Clinical Negative", "#4595AD"),
-    1: ("Clinical Positive", "#DF5951"),
-}
+TSNE_CLASS_STYLE = C.TSNE_CLASS_STYLE
+
+# Full 3 x 6 = 18-model t-SNE lineup (15 baselines incl. HuBERT & V-JEPA 2.1 + 3 FaVoR models at the end)
+TSNE_MODELS_18 = [
+    "AudioMAE", "WavLM", "HuBERT", "Whisper", "Emotion2Vec", "WavJEPA (Domain Adaption)",
+    "DINOv3", "VideoMAE", "MAE-DFER", "V-JEPA 2", "V-JEPA 2.1", "AV-HuBERT",
+    "AVSiam", "CAV-MAE Scale++", "CAV-MAE Scale++ (Domain Adaption)",
+    "FaVoR (V)", "FaVoR (A)", "FaVoR (VA)",
+]
 
 _MODEL_TO_FEAT_PATH = {
     "AudioMAE": "OUTPUT/baselines/finetune/audiomae-base/direct/mental/{task}/features.npy",
     "WavLM": "OUTPUT/baselines/finetune/wavlm-large/direct/mental/{task}/features.npy",
+    "HuBERT": "OUTPUT/baselines/finetune/hubert-large-ll60k/direct/mental/{task}/features.npy",
     "Whisper": "OUTPUT/baselines/finetune/whisper-large-v3/direct/mental/{task}/features.npy",
     "Emotion2Vec": "OUTPUT/baselines/finetune/emotion2vec-plus-large/direct/mental/{task}/features.npy",
     "WavJEPA (Domain Adaption)": "OUTPUT/baselines/finetune/wavjepa-base/continued-pretrained/mental/{task}/features.npy",
@@ -30,6 +36,7 @@ _MODEL_TO_FEAT_PATH = {
     "VideoMAE": "OUTPUT/baselines/finetune/videomae-vit-large-patch16/direct/mental/{task}/features.npy",
     "MAE-DFER": "OUTPUT/baselines/finetune/mae-dfer-lgi-former/direct/mental/{task}/features.npy",
     "V-JEPA 2": "OUTPUT/baselines/finetune/vjepa2-vit-large/direct/mental/{task}/features.npy",
+    "V-JEPA 2.1": "OUTPUT/baselines/finetune/vjepa2-1-vit-large-patch16-384/direct/mental/{task}/features.npy",
     "AV-HuBERT": "OUTPUT/baselines/finetune/av-hubert-large/direct/mental/{task}/features.npy",
     "AVSiam": "OUTPUT/baselines/finetune/avsiam-base-plus/direct/mental/{task}/features.npy",
     "CAV-MAE Scale++": "OUTPUT/baselines/finetune/cav-mae-scale-plus-plus/direct/mental/{task}/features.npy",
@@ -85,18 +92,20 @@ def _load_or_compute_tsne(models, task: str) -> dict[str, dict]:
 
 
 def draw_panel_d_tsne(cv):
-    """3 x 6 clinical t-SNE grid (real embeddings for available models, clean pending slots otherwise)."""
-    tsne_data = _load_or_compute_tsne(C.MODELS_FULL, TSNE_TASK)
+    """Full 3 x 6 clinical t-SNE grid (15 baselines + 3 FaVoR models) + compact 1-line footer below."""
+    tsne_data = _load_or_compute_tsne(TSNE_MODELS_18, TSNE_TASK)
     col_w, gap_x = 312, 22
-    row_h, gap_y = 192, 44
+    row_h, gap_y = 186, 40
     n_ref = next((v["n"] for v in tsne_data.values()), 393)
 
-    for i, m in enumerate(C.MODELS_FULL):
+    for i, m in enumerate(TSNE_MODELS_18):
         r, c = divmod(i, 6)
         x0 = 56 + c * (col_w + gap_x)
-        y0 = 1072 + r * (row_h + gap_y)
-        cv.text(x0 + col_w / 2, y0 - 14, C.short(m, C.FULL_ALIAS), fontsize=5.5,
-                weight="bold" if m.startswith("FaVoR") else "normal")
+        y0 = 1068 + r * (row_h + gap_y)
+        is_fav = m.startswith("FaVoR")
+        cv.text(x0 + col_w / 2, y0 - 13, C.short(m, C.FULL_ALIAS), fontsize=5.5,
+                weight="bold" if is_fav else "normal",
+                color=C.UNI["coral_deep"] if m == C.FAVOR else C.UNI["ink"])
         entry = tsne_data.get(m)
         if entry is None:
             cv.placeholder(x0, y0, x0 + col_w, y0 + row_h, "Clinical t-SNE\n(checkpoint pending)", r=4)
@@ -108,36 +117,29 @@ def draw_panel_d_tsne(cv):
         for cls_id in (0, 1):
             mask = lbls == cls_id
             _, col = TSNE_CLASS_STYLE[cls_id]
-            ax.scatter(xs[mask], ys[mask], s=4.8, c=col, alpha=0.78, edgecolors="none", rasterized=True, zorder=2 + cls_id)
+            ax.scatter(xs[mask], ys[mask], s=4.8, c=col, alpha=0.80, edgecolors="none", rasterized=True, zorder=2 + cls_id)
         pad_x = max(1e-3, (xs.max() - xs.min()) * 0.08)
         pad_y = max(1e-3, (ys.max() - ys.min()) * 0.10)
         ax.set(xlim=(xs.min() - pad_x, xs.max() + pad_x), ylim=(ys.min() - pad_y, ys.max() + pad_y))
         ax.set_xticks([])
         ax.set_yticks([])
         for sp in ax.spines.values():
-            sp.set_edgecolor("#CCCCCC")
-            sp.set_linestyle("--")
-            sp.set_linewidth(0.55)
+            sp.set_edgecolor(C.UNI["coral_deep"] if m == C.FAVOR else "#CCCCCC")
+            sp.set_linestyle("-" if m == C.FAVOR else "--")
+            sp.set_linewidth(0.80 if m == C.FAVOR else 0.55)
         ax.set_facecolor("white")
         ax.text(0.97, 0.94, f"Sil={entry['sil']:.2f}", transform=ax.transAxes,
                 ha="right", va="top", fontsize=4.3, color="#222222",
                 bbox=dict(boxstyle="square,pad=0.10", fc="white", ec="none", alpha=0.82))
 
-    # Bottom-right clean MARS Fig. 3d-style legend (pure white, no heavy card border)
-    lx0, ly0 = 56 + 4 * (col_w + gap_x), 1072 + 2 * (row_h + gap_y)
-    lx1, ly1 = lx0 + 2 * col_w + gap_x, ly0 + row_h
-    cx_l = (lx0 + lx1) / 2
-    cv.text(cx_l, ly0 + 36, f"Clinical embedding t-SNE — RESULT Total (n = {n_ref} sessions)",
-            fontsize=5.6, weight="bold", color="#1A1A1A")
-    cv.text(cx_l, ly0 + 68, "Session-level penultimate features (L2-normalized, PCA-init t-SNE)",
-            fontsize=4.6, color="#555555")
+    # Compact single-line footer directly below Row 3: title + 2 class dots only
+    fy = 1068 + 2 * (row_h + gap_y) + row_h + 34
+    cv.text(650, fy, f"Clinical embedding t-SNE — RESULT Total (n = {n_ref})",
+            ha="center", fontsize=5.7, weight="bold", color=C.UNI["ink"])
     for idx, (cls_id, (lbl, col)) in enumerate(TSNE_CLASS_STYLE.items()):
-        sx = lx0 + 115 + idx * 275
-        sy = ly0 + 114
-        cv.px.add_patch(Circle((sx, sy), 9.0, fc=col, ec=C.darken(col, 0.72), lw=0.6, zorder=3))
-        cv.text(sx + 18, sy, lbl, ha="left", fontsize=5.3, weight="bold", color="#1A1A1A")
-    cv.text(cx_l, ly0 + 158, "Sil = Silhouette separation index (higher = cleaner clinical clustering)",
-            fontsize=4.5, color="#555555", style="italic")
+        sx = 1135 + idx * 275
+        cv.px.add_patch(Circle((sx, fy), 8.2, fc=col, ec=C.darken(col, 0.72), lw=0.6, zorder=3))
+        cv.text(sx + 16, fy, lbl, ha="left", fontsize=5.4, color=C.UNI["ink"])
 
 
 def grouped_bars(cv, rect, hdr_y, tasks, ylim, ylabel=True):

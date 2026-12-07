@@ -9,8 +9,8 @@ import common as C
 import fig1 as F1
 import schematics as S
 
-SANKEY_COL = {"Mental Core": "#EC968F", "AV Public": "#7EB0C7", "Audio-only": "#F9D17A"}
-SANKEY_NODE = {"Mental Core": "#F5C4C0", "AV Public": "#BBD4E0", "Audio-only": "#FCE4AE"}
+SANKEY_COL = C.SANKEY_COL
+SANKEY_NODE = C.SANKEY_NODE
 
 
 def draw_panel_a_compact(cv):
@@ -74,93 +74,69 @@ def draw_panel_b_compact(cv):
 
 
 def draw_panel_c_compact(cv):
-    """Actual FaVoR participant-level zero-leakage split & evaluation protocol (x: 735..1118, y: 710..1122)."""
+    """Compact 2-row participant-level zero-leakage split & evaluation protocol (x: 735..1118, y: 710..992)."""
     glow = [(960, 685), (1145, 1580), (650, 1580)]
-    cv.px.add_patch(PathPatch(MplPath(glow + [glow[0]]), fc="#F9EDED", ec="none", alpha=0.65, zorder=-6))
-    # Keep x1 <= 1118 so label 'e' at x=1132 has clean breathing room!
-    ax = cv.box(735, 710, 1118, 1122)
-    W = 383
-    ax.add_patch(PathPatch(MplPath([(4, 4), (W - 4, 4), (W - 4, 408), (4, 408), (4, 4)]),
-                           fc="white", ec="#DFD3D7", lw=0.75, alpha=0.92, zorder=0))
-    ax.text(W / 2, 22, "Zero-Leakage Data Protocol", ha="center", va="center",
-            fontsize=5.3, weight="bold", color="#1F2937", zorder=3)
+    cv.px.add_patch(PathPatch(MplPath(glow + [glow[0]]), fc=C.UNI["zone_rose"], ec="none", alpha=0.62, zorder=-6))
+    ax = cv.box(735, 710, 1118, 992)
+    W, H = 383, 282
+    U = C.UNI
+    ax.add_patch(PathPatch(MplPath([(4, 4), (W - 4, 4), (W - 4, H - 4), (4, H - 4), (4, 4)]),
+                           fc="white", ec="#E2DCE0", lw=0.75, alpha=0.94, zorder=0))
+    ax.text(W / 2, 20, "Zero-Leakage Data Protocol", ha="center", va="center",
+            fontsize=5.3, weight="bold", color=U["ink"], zorder=3)
 
-    # Top row: 3 source pools with subject-disjoint splits (generous spacing, concise text)
-    # 1) General (9)
-    ax.add_patch(Rectangle((12, 42), 96, 54, fc="#D9EFE2", ec="#3A8057", lw=0.9, zorder=3))
-    ax.text(60, 60, "General (9)", ha="center", va="center", fontsize=4.2, weight="bold", color="#235739", zorder=4)
-    ax.text(60, 81, "Unlabeled", ha="center", va="center", fontsize=3.7, color="#3A8057", zorder=4)
+    # Row 1 (y: 38..106): General (9), Public (Train | Test), Clinical (Train | Internal Validation | External Validation)
+    r1_y, r1_h = 38, 68
+    row1_specs = [
+        (10, 58, U["sage_tint"], U["sage_deep"], "-", "General\n(9)\nUnlabeled", 3.55),
+        (74, 48, U["aqua_tint"], U["aqua_deep"], "-", "Public\nTrain", 3.8),
+        (122, 46, U["aqua"], U["aqua_deep"], "-", "Public\nTest", 3.8),
+        (174, 52, U["rose_tint"], U["rose_deep"], "-", "Clinical\nTrain", 3.8),
+        (226, 73, U["rose"], U["rose_deep"], "-", "Clinical\nInternal\nValidation", 3.55),
+        (299, 74, U["lavender_tint"], U["lavender_deep"], (0, (3, 2)), "Clinical\nExternal\nValidation", 3.55),
+    ]
+    for bx, bw, fc, ec, ls, txt, fs in row1_specs:
+        ax.add_patch(Rectangle((bx, r1_y), bw, r1_h, fc=fc, ec=ec, lw=0.85, ls=ls, zorder=3))
+        ax.text(bx + bw / 2, r1_y + r1_h / 2, txt, ha="center", va="center",
+                fontsize=fs, weight="bold", color=U["ink"], linespacing=1.18, zorder=4)
 
-    # 2) Public (20): Train | Test
-    ax.add_patch(Rectangle((118, 42), 68, 54, fc="#D7ECFA", ec="#2B6B94", lw=0.9, zorder=3))
-    ax.text(152, 60, "Public", ha="center", va="center", fontsize=4.15, weight="bold", color="#1E4E6E", zorder=4)
-    ax.text(152, 81, "Train", ha="center", va="center", fontsize=3.7, color="#2B6B94", zorder=4)
-    ax.add_patch(Rectangle((186, 42), 54, 54, fc="#9CCCEB", ec="#2B6B94", lw=0.9, zorder=3))
-    ax.text(213, 60, "Public", ha="center", va="center", fontsize=4.15, weight="bold", color="#1E4E6E", zorder=4)
-    ax.text(213, 81, "Test", ha="center", va="center", fontsize=3.7, color="#1E4E6E", zorder=4)
-
-    # 3) Clinical (N=1,208): Train | Test
-    ax.add_patch(Rectangle((250, 42), 66, 54, fc="#FCE0DD", ec="#C9564E", lw=0.9, zorder=3))
-    ax.text(283, 60, "Clinical", ha="center", va="center", fontsize=4.15, weight="bold", color="#8F2E28", zorder=4)
-    ax.text(283, 81, "Train", ha="center", va="center", fontsize=3.7, color="#B04139", zorder=4)
-    ax.add_patch(Rectangle((316, 42), 55, 54, fc="#F2A8A1", ec="#C9564E", lw=0.9, zorder=3))
-    ax.text(343.5, 60, "Clinical", ha="center", va="center", fontsize=4.15, weight="bold", color="#8F2E28", zorder=4)
-    ax.text(343.5, 81, "Test", ha="center", va="center", fontsize=3.7, color="#8F2E28", zorder=4)
-
-    # Non-crossing flow ribbons into Pretrain / Fine-tune / Test
+    # Clean non-crossing pastel ribbons flowing directly from Row 1 into Row 2 (no yellow badge!)
+    r2_y, r2_h = 198, 66
     ribbons = [
-        ([(12, 96), (108, 96), (112, 174), (12, 174)], "#B8E3C9", 0.65),
-        ([(118, 96), (150, 96), (112, 174), (66, 174)], "#BDE0F5", 0.55),
-        ([(250, 96), (278, 96), (112, 174), (88, 174)], "#F8CCC7", 0.48),
-        ([(150, 96), (186, 96), (192, 174), (132, 174)], "#A8D4F0", 0.72),
-        ([(278, 96), (316, 96), (248, 174), (192, 174)], "#F5B8B2", 0.72),
-        ([(186, 96), (240, 96), (322, 174), (272, 174)], "#8BBEE2", 0.78),
-        ([(316, 96), (371, 96), (371, 174), (322, 174)], "#EC968F", 0.78),
+        ([(10, r1_y + r1_h), (68, r1_y + r1_h), (74, r2_y), (10, r2_y)], U["sage"], 0.62),
+        ([(74, r1_y + r1_h), (98, r1_y + r1_h), (94, r2_y), (58, r2_y)], U["aqua"], 0.50),
+        ([(174, r1_y + r1_h), (198, r1_y + r1_h), (112, r2_y), (86, r2_y)], U["coral"], 0.45),
+        ([(98, r1_y + r1_h), (122, r1_y + r1_h), (188, r2_y), (132, r2_y)], U["aqua"], 0.66),
+        ([(198, r1_y + r1_h), (226, r1_y + r1_h), (246, r2_y), (188, r2_y)], U["rose"], 0.62),
+        ([(122, r1_y + r1_h), (168, r1_y + r1_h), (300, r2_y), (266, r2_y)], U["aqua_mid"], 0.68),
+        ([(226, r1_y + r1_h), (299, r1_y + r1_h), (338, r2_y), (300, r2_y)], U["rose"], 0.72),
+        ([(299, r1_y + r1_h), (373, r1_y + r1_h), (373, r2_y), (338, r2_y)], U["lavender"], 0.78),
     ]
     for pts, col, alpha in ribbons:
         ax.add_patch(PathPatch(MplPath(pts + [pts[0]]), fc=col, ec="none", alpha=alpha, zorder=1))
 
-    # Zero-leakage pill badge centered neatly inside card above Test flows
-    ax.add_patch(Rectangle((162, 124), 208, 25, fc="#FFF9E6", ec="#D9A836", lw=0.75, zorder=4))
-    ax.text(266.0, 136.5, "Zero-Val-Exposure (Test excluded)", ha="center", va="center",
-            fontsize=3.55, weight="bold", color="#7D5808", zorder=5)
+    # Row 2: 3 crisp pipeline stage boxes (Pretrain -> Fine-tune -> Evaluation)
+    F1._hgrad_box(ax, 10, r2_y, 102, r2_h, [U["sage_tint"], U["aqua_tint"]], r=8, ec=U["aqua_deep"], lw=0.95)
+    ax.text(61, r2_y + 22, "Pretrain", ha="center", va="center", fontsize=4.8, weight="bold", color=U["ink"], zorder=4)
+    ax.text(61, r2_y + 44, "PG-AVJEPA", ha="center", va="center", fontsize=3.75, color=U["sage_deep"], zorder=4)
 
-    # Middle row: 3 crisp stage boxes with generous horizontal padding
-    F1._hgrad_box(ax, 12, 174, 102, 62, ["#D9EFE2", "#E6F4EC"], r=8)
-    ax.text(63, 196, "Pretrain", ha="center", va="center", fontsize=4.8, weight="bold", color="#1F2937", zorder=4)
-    ax.text(63, 218, "PG-AVJEPA", ha="center", va="center", fontsize=3.75, color="#3A6048", zorder=4)
+    F1._hgrad_box(ax, 132, r2_y, 114, r2_h, [U["aqua_tint"], U["zone_cream"], U["rose_tint"]], r=8, ec="#4E5D6C", lw=0.95)
+    ax.text(189, r2_y + 22, "Fine-tune", ha="center", va="center", fontsize=4.8, weight="bold", color=U["ink"], zorder=4)
+    ax.text(189, r2_y + 44, "Linear / MIL-8", ha="center", va="center", fontsize=3.75, color=U["sub"], zorder=4)
 
-    F1._hgrad_box(ax, 132, 174, 118, 62, ["#D7ECFA", "#F5ECEE", "#FCE0DD"], r=8)
-    ax.text(191, 196, "Fine-tune", ha="center", va="center", fontsize=4.8, weight="bold", color="#1F2937", zorder=4)
-    ax.text(191, 218, "Linear / MIL-8", ha="center", va="center", fontsize=3.75, color="#4A5568", zorder=4)
+    F1._hgrad_box(ax, 266, r2_y, 107, r2_h, [U["aqua"], U["rose"], U["lavender"]], r=8, ec=U["rose_deep"], lw=0.95)
+    ax.text(319.5, r2_y + 22, "Evaluation", ha="center", va="center", fontsize=4.7, weight="bold", color=U["ink"], zorder=4)
+    ax.text(319.5, r2_y + 44, "Internal & External", ha="center", va="center", fontsize=3.65, color=U["ink"], zorder=4)
 
-    F1._hgrad_box(ax, 270, 174, 101, 62, ["#A8D4F0", "#F2A8A1"], r=8)
-    ax.text(320.5, 196, "Evaluation", ha="center", va="center", fontsize=4.7, weight="bold", color="#1F2937", zorder=4)
-    ax.text(320.5, 218, "28 core tasks", ha="center", va="center", fontsize=3.75, color="#4A2B2B", zorder=4)
-
-    for xa, xb in [(115, 131), (251, 269)]:
-        ax.annotate("", xy=(xb, 205), xytext=(xa, 205),
-                    arrowprops=dict(arrowstyle="->", color="#1C2F4E", lw=1.15, mutation_scale=7), zorder=5)
-
-    # Bottom row: 3 Evaluation cohorts (exact FaVoR design, zero overflow)
-    eval_boxes = [
-        (12, 125, "#FCE0DD", "#C9564E", "Internal Clinical", "13 tasks\nN=1,208\nPatient-split"),
-        (134, 249, "#D7ECFA", "#2B6B94", "Public (15 tasks)", "7 corpora\nSpeaker-split\nEmotion & MH"),
-        (258, 371, "#F3F0FA", "#7C64B8", "External (TBD)", "3 centers\nProspective\nLocked model"),
-    ]
-    for bx0, bx1, fc, ec, title, desc in eval_boxes:
-        ls = (0, (3, 2)) if "External" in title else "-"
-        ax.add_patch(Rectangle((bx0, 294), bx1 - bx0, 100, fc=fc, ec=ec, lw=0.85, ls=ls, zorder=3))
-        ax.text((bx0 + bx1) / 2, 314, title, ha="center", va="center", fontsize=4.15, weight="bold", color="#1F2937", zorder=4)
-        ax.text((bx0 + bx1) / 2, 358, desc, ha="center", va="center", fontsize=3.75, color="#444444", linespacing=1.35, zorder=4)
-        ax.annotate("", xy=((bx0 + bx1) / 2, 292), xytext=(320.5, 238),
-                    arrowprops=dict(arrowstyle="->", color=ec, lw=0.9, ls=ls, mutation_scale=6.5), zorder=2)
+    for xa, xb in [(113, 131), (247, 265)]:
+        ax.annotate("", xy=(xb, r2_y + r2_h / 2), xytext=(xa, r2_y + r2_h / 2),
+                    arrowprops=dict(arrowstyle="->", color="#2D3A45", lw=1.1, mutation_scale=7), zorder=5)
 
 
 def draw_panel_e_compact(cv):
     """Multi-scale pretraining corpus donuts (y: 740..1580; no unrun Parameters scaling circles)."""
     bg_pts = [(1150, 745), (1895, 745), (1780, 1580), (1250, 1580)]
-    cv.px.add_patch(PathPatch(MplPath(bg_pts + [bg_pts[0]]), fc="#FCEFE8", ec="none", alpha=0.72, zorder=-5))
+    cv.px.add_patch(PathPatch(MplPath(bg_pts + [bg_pts[0]]), fc=C.UNI["peach_tint"], ec="none", alpha=0.80, zorder=-5))
     cv.text(1520, 735, "Multi-Domain Pretraining Corpora", fontsize=6.6, weight="bold")
     down = [(dom, name, n) for dom, name, n in C.all_datasets() if dom != "General"]
     vid = C.pretrain_sources("Video")
@@ -295,7 +271,7 @@ def draw_panel_g_full(cv):
 
 def main():
     cv = C.Canvas(1899, 2320, width_mm=180)
-    for ch, x, y in [("a", 2, 4), ("b", 2, 695), ("c", 720, 695), ("d", 720, 1140),
+    for ch, x, y in [("a", 2, 4), ("b", 2, 695), ("c", 720, 695), ("d", 720, 1004),
                      ("e", 1132, 695), ("f", 2, 1610), ("g", 1000, 1610)]:
         cv.label(ch, x, y)
 

@@ -35,11 +35,92 @@ CACHE = HERE / "cache"
 MM = 1 / 25.4
 
 # ----------------------------------------------------------------------------- style
-# Colours sampled from the reference figures.
-REF_COLORS = ["#FCD595", "#FBF148", "#E1F1A1", "#9BD969", "#32CC6C", "#46D5C1",
-              "#4595AD", "#C4ABE9", "#F391C8", "#F1B7B9", "#DF5951", "#F58B50"]
-STACK_COLORS = ["#528FAD", "#72BCD5", "#AADCE0", "#FFE6B7", "#FFD06F", "#EF8A47"]
-GROUP_COLORS = {"blue": "#A5C5D4", "pink": "#F2AFAA", "yellow": "#FFE2A6"}
+# UNIFIED MASTER PALETTE — anchored 100% to Fig. 1b's soft pastel spectrum
+# (Aqua-Teal -> Mint-Sage -> Soft Lime -> Pale Butter -> Soft Peach -> Salmon-Coral -> Dusty Rose -> Soft Lavender).
+FIG1B_STOPS = [
+    "#9CD7D8",  # 0: Aqua-Teal
+    "#B6DCA6",  # 1: Mint-Sage
+    "#C3DD79",  # 2: Soft Lime
+    "#F9F8BE",  # 3: Pale Butter
+    "#FAE5C6",  # 4: Soft Peach
+    "#F2B6AE",  # 5: Salmon-Coral
+    "#E799A1",  # 6: Dusty Rose
+    "#DFCEE4",  # 7: Soft Lavender
+]
+FIG1B_CMAP = LinearSegmentedColormap.from_list("favor_fig1b_spectrum", FIG1B_STOPS)
+
+# Semantic hue anchors derived directly from FIG1B_STOPS (fill / mid / deep / tint)
+UNI = dict(
+    # Core fills (exact Fig. 1b pastel spectrum)
+    aqua="#9CD7D8",     aqua_mid="#72B9BD",     aqua_deep="#4A939A",     aqua_tint="#EBF6F6",
+    sage="#B6DCA6",     sage_mid="#8BC082",     sage_deep="#588E56",     sage_tint="#EEF6EC",
+    lime="#C3DD79",     lime_mid="#A5C45E",     lime_deep="#76943B",     lime_tint="#F4F8E6",
+    butter="#F9F8BE",   butter_mid="#E4D782",   butter_deep="#AD9B42",   butter_tint="#FDFCEF",
+    peach="#FAE5C6",    peach_mid="#E8B888",    peach_deep="#BF834E",    peach_tint="#FDF6EC",
+    coral="#F2B6AE",    coral_mid="#DF8882",    coral_deep="#C85C58",    coral_tint="#FCEEEB",
+    rose="#E799A1",     rose_mid="#D67583",     rose_deep="#B44F5E",     rose_tint="#FAEBEC",
+    lavender="#DFCEE4", lavender_mid="#B89CC8", lavender_deep="#8A6B9E", lavender_tint="#F5F0F8",
+    # Neutral canvas zones & inks
+    zone_aqua="#EEF7F7",
+    zone_cream="#FCFBF6",
+    zone_rose="#FAF2F3",
+    ink="#1A1A1A",
+    sub="#555555",
+)
+
+# Unified colormaps across heatmaps, attention maps, and spectrograms (all from FIG1B_STOPS)
+ATTN_CMAP = LinearSegmentedColormap.from_list(
+    "favor_fig1b_attn", ["#FFFFFF", "#FCF8E6", "#FAE5C6", "#F2B6AE", "#E18890", "#C85C58"]
+)
+CORR_CMAP = LinearSegmentedColormap.from_list(
+    "favor_fig1b_corr", ["#4A939A", "#86C8CB", "#D8EFEF", "#FFFFFF", "#FAE6E4", "#E5929A", "#C85C58"]
+)
+SPEC_CMAP = LinearSegmentedColormap.from_list(
+    "favor_fig1b_spec", ["#FAFDFD", "#D7EFEF", "#9CD7D8", "#B6DCA6", "#F6E7AE", "#F0B1A6", "#D26E76"]
+)
+
+# Shared domain, clinical-group, modality-Shapley & t-SNE palettes (100% from UNI)
+DOM_COLOR = {"General": UNI["aqua_mid"], "Emotion": UNI["sage_mid"], "Mental health": UNI["rose_mid"]}
+RING_PALETTE = [
+    UNI["aqua"], UNI["sage"], UNI["lime"], UNI["butter"],
+    UNI["peach"], UNI["coral"], UNI["rose"], UNI["lavender"], "#C9CED4",
+]
+SANKEY_COL = {"Mental Core": UNI["rose"], "AV Public": UNI["aqua"], "Audio-only": "#F4D99E"}
+SANKEY_NODE = {"Mental Core": "#F3C9CE", "AV Public": "#CBEAEA", "Audio-only": "#FAECC6"}
+
+GRP_COLORS = {
+    "Healthy Control": UNI["aqua_mid"],
+    "Overall Disorder": UNI["coral_deep"],
+    "Depression": UNI["rose_mid"],
+    "Anxiety": UNI["peach_mid"],
+    "Suicidal Ideation": UNI["lavender_mid"],
+    "Sleep Problems": UNI["sage_mid"],
+}
+SHAP_COLORS = {
+    "Vocal": UNI["rose"],
+    "Facial": UNI["aqua"],
+    "AV": UNI["sage"],
+    "Temporal": UNI["peach"],
+}
+TSNE_CLASS_STYLE = {
+    0: ("Clinical Negative", UNI["aqua_mid"]),
+    1: ("Clinical Positive", UNI["coral_deep"]),
+}
+
+# Unified 12-model, 6-segment stacked-bar, and 16-model palettes sampled directly from Fig. 1b
+REF_COLORS = [
+    "#7CC3C6", "#9BD5C4", "#B6DCA6", "#C8DF84", "#EFE59A", "#F6D59E",
+    "#F2BC9F", "#DFCEE4", "#C5ACDA", "#DF9BB0", "#DC7C86", "#C85C58",
+]
+STACK_COLORS = [
+    "#8ECFD0",  # MH-ACC  (Aqua-Teal)
+    "#B3DBA5",  # MH-F1   (Mint-Sage)
+    "#D6E394",  # MH-AUC  (Soft Lime-Butter)
+    "#F7E9B2",  # Emo-ACC (Pale Butter)
+    "#F5CCA9",  # Emo-F1  (Soft Peach)
+    "#E799A1",  # Emo-AUC (Dusty Rose)
+]
+GROUP_COLORS = {"blue": UNI["aqua"], "pink": UNI["rose"], "yellow": UNI["butter"]}
 GRAY = dict(text="#1A1A1A", tick="#333333", grid="#BBBBBB", light="#E7E7E7", err="#8C8C8C",
             ph_face="#F6F6F6", ph_edge="#BDBDBD", ph_text="#9A9A9A")
 FS = dict(panel=10, title=6.0, label=6.0, tick=5.3, value=4.6, legend=6.0, small=5.0, tiny=4.2)
@@ -54,12 +135,12 @@ MODELS_EXT = BASELINES + [FAVOR, FAVOR_ALT]  # 12 entries, as in reference Fig. 
 COLOR = dict(zip(MODELS_EXT, REF_COLORS))
 
 
-# Extended 16-model palette & lineup for the full mental-health figures (fig*_full.py).
+# Extended 16-model palette strictly following Fig. 1b's pastel spectrum (Aqua -> Mint -> Butter -> Peach -> Lavender -> Rose-Coral).
 FULL_COLORS = [
-    "#FCD595", "#FBF148", "#E6F29B", "#B5E37C", "#78D66D",   # 5 Audio (peach -> green)
-    "#32CC6C", "#46D5C1", "#45A7C4", "#5C8EC4",              # 4 Video (emerald -> steel blue)
-    "#9E9CE6", "#C4ABE9", "#E59AE0", "#F391C8",              # 4 AV incl. DA (indigo -> orchid/pink)
-    "#F58B50", "#F1A6B0", "#DF5951",                         # 3 FaVoR (V, A, VA - orange/rose/crimson)
+    "#78C1C5", "#92D1CC", "#A6D8B4", "#B6DCA0", "#C8DE84",   # 5 Audio (aqua -> mint -> sage-lime)
+    "#E9E294", "#F3D69A", "#F3C39B", "#F0B29F",              # 4 Video (butter -> warm peach -> apricot)
+    "#D9C7E3", "#C6AFD9", "#CCA3CB", "#DB9EB4",              # 4 AV incl. DA (lavender -> orchid -> dusty rose)
+    "#EA9893", "#DC7C86", "#C85C58",                         # 3 FaVoR (V, A, VA - coral -> rose -> deep rose-coral)
 ]
 MODELS_FULL = [
     "AudioMAE", "WavLM", "Whisper", "Emotion2Vec", "WavJEPA (Domain Adaption)",
@@ -565,7 +646,7 @@ def draw_roc_panel(ax, task: str, models, palette=None, alias=None):
         for txt in leg.get_texts():
             if txt.get_text().startswith("FaVoR-VA"):
                 txt.set_fontweight("bold")
-                txt.set_color("#B83830")
+                txt.set_color(UNI["coral_deep"])
 
 
 def _tickfmt(step):
@@ -640,7 +721,7 @@ def radar(ax, labels, series: dict[str, list[float]], n_rings=6, r0=0.0, label_p
     rings = np.linspace(r0, 1.0, n_rings + 1)[1:]
     cx, cy = np.cos(ang), np.sin(ang)
     if shade:
-        ax.fill(np.r_[cx, cx[0]] * rings[-2], np.r_[cy, cy[0]] * rings[-2], color="#EFECE2",
+        ax.fill(np.r_[cx, cx[0]] * rings[-2], np.r_[cy, cy[0]] * rings[-2], color="#F6F3EB",
                 zorder=0, lw=0)
     for i, r in enumerate(rings):
         is_out = i == len(rings) - 1

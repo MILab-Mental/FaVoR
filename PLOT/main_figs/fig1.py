@@ -8,14 +8,12 @@ from matplotlib.path import Path as MplPath
 
 import common as C
 
-# Exact pastel palettes sampled from MARS Fig. 1
-POLAR_CMAP = LinearSegmentedColormap.from_list(
-    "mars_polar", ["#9CD7D8", "#B6DCA6", "#C3DD79", "#F9F8BE", "#FAE5C6", "#F2B6AE", "#E799A1", "#DFCEE4"])
-DOM_COLOR = {"General": "#5C9EC4", "Emotion": "#72C27B", "Mental health": "#E77A77"}
-RING_PALETTE = ["#B8BCE0", "#F6C971", "#F2A766", "#DF6B72", "#34B368",
-                "#A6D86E", "#7B4F9E", "#6CC5B0", "#959BA5"]
-SANKEY_COL = {"AV Public": "#7EB0C7", "Mental Core": "#EC968F", "Audio-only": "#F9D17A"}
-SANKEY_NODE = {"AV Public": "#BBD4E0", "Mental Core": "#F5C4C0", "Audio-only": "#FCE4AE"}
+# Unified Fig. 1b pastel spectrum imported directly from common.py
+POLAR_CMAP = C.FIG1B_CMAP
+DOM_COLOR = C.DOM_COLOR
+RING_PALETTE = C.RING_PALETTE
+SANKEY_COL = C.SANKEY_COL
+SANKEY_NODE = C.SANKEY_NODE
 SHORT_SRC = {"Private Clinical": "Clinical", "ESD-Chinese": "ESD-ZH", "EmotionTalk": "EmoTalk",
              "MER242526": "MER24+", "MAGICDATA": "MagicData", "Androids-Corpus": "Androids"}
 
@@ -186,7 +184,7 @@ def draw_nested_donut(cv, cx, cy, r_out, source_counts, domain_counts, title_tot
                               fc=DOM_COLOR[dom], ec="white", lw=0.5, zorder=3))
         ang -= da
 
-    cv.px.add_patch(Circle((cx, cy), r_in - 1, fc="#FDF4EE", ec="none", zorder=2))
+    cv.px.add_patch(Circle((cx, cy), r_in - 1, fc=C.UNI["zone_cream"], ec="none", zorder=2))
     cv.text(cx, cy - r_in * 0.54, "Domain", fontsize=3.8, weight="bold", zorder=5)
     for i, (dom, _) in enumerate(dom_items):
         yy = cy - r_in * 0.28 + i * (r_in * 0.21)

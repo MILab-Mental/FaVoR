@@ -34,22 +34,20 @@ INTERP_DIR = ROOT / "OUTPUT/interpretability"
 SUPP_DIR = ROOT / "OUTPUT/figs/副图"
 SUPP_DIR.mkdir(parents=True, exist_ok=True)
 
-# Strictly locked to common.py STACK_COLORS & REF_COLORS
+# Strictly imported from common.py unified Fig. 1b spectrum
+U = C.UNI
 PAL = {
-    "va": "#DF5951",       # FaVoR crimson
-    "v": "#528FAD",        # STACK_COLORS[0] steel blue
-    "a": "#EF8A47",        # STACK_COLORS[5] warm orange
-    "green": "#46D5C1",    # REF_COLORS[5] teal
-    "purple": "#C4ABE9",   # REF_COLORS[7] soft lavender
-    "sky": "#72BCD5",      # STACK_COLORS[1] sky blue
-    "gold": "#FFD06F",     # STACK_COLORS[4] warm gold
+    "va": U["coral_deep"],       # Signature deep rose-coral
+    "v": U["aqua_deep"],         # Deep aqua-teal
+    "a": U["peach_deep"],        # Warm peach-ochre
+    "green": U["sage_deep"],     # Mint-sage
+    "purple": U["lavender_deep"],# Soft lavender
+    "sky": U["aqua_mid"],        # Mid aqua
+    "gold": U["butter_deep"],    # Warm butter-gold
     "unfreeze": "#666666",
 }
 
-# Soft scientific blue-white-crimson diverging colormap matching STACK_COLORS[0] & FaVoR crimson
-CORR_CMAP = LinearSegmentedColormap.from_list(
-    "favor_corr", ["#3D7391", "#72BCD5", "#D7EDF3", "#FFFFFF", "#FCE2DC", "#EC8F87", "#DF5951"]
-)
+CORR_CMAP = C.CORR_CMAP
 
 
 def ema(y: np.ndarray, alpha: float = 0.08) -> np.ndarray:
@@ -316,12 +314,12 @@ def build_qualitative_cases():
         ax_p2 = ax_p.twinx()
         ax_p2.spines["top"].set_visible(False)
         ax_p2.spines["right"].set_linewidth(0.55)
-        ax_p2.spines["right"].set_color("#528FAD")
-        l2, = ax_p2.plot(xs, vad, color="#528FAD", lw=1.05, ls=(0, (3, 2)), marker="s", ms=2.4,
-                         mec=C.darken("#528FAD", 0.72), mew=0.35, label="Active speech (%)", zorder=3)
-        ax_p2.set_ylabel("Active (%)", fontsize=4.8, color="#528FAD", labelpad=2.0)
+        ax_p2.spines["right"].set_color(U["aqua_deep"])
+        l2, = ax_p2.plot(xs, vad, color=U["aqua_deep"], lw=1.05, ls=(0, (3, 2)), marker="s", ms=2.4,
+                         mec=C.darken(U["aqua_deep"], 0.72), mew=0.35, label="Active speech (%)", zorder=3)
+        ax_p2.set_ylabel("Active (%)", fontsize=4.8, color=U["aqua_deep"], labelpad=2.0)
         ax_p2.set_ylim(20, 95)
-        ax_p2.tick_params(axis="y", labelsize=4.6, colors="#528FAD", length=2.0, width=0.55)
+        ax_p2.tick_params(axis="y", labelsize=4.6, colors=U["aqua_deep"], length=2.0, width=0.55)
         if ri == 0:
             ax_p.legend([l1, l2], ["Vocal dyn. (dB)", "Active speech (%)"], loc="upper right",
                         fontsize=4.5, frameon=False, handlelength=1.2, ncol=2)
@@ -424,7 +422,7 @@ def build_behavioral_corr_shap():
     for idx, tick in enumerate(ax_h.get_yticklabels()):
         if idx < 6:
             tick.set_fontweight("bold")
-            tick.set_color("#B83830")
+            tick.set_color(U["coral_deep"])
     ax_h.tick_params(length=0)
     for sp in ax_h.spines.values():
         sp.set_edgecolor("#333333")
@@ -443,10 +441,10 @@ def build_behavioral_corr_shap():
     ax_s = cv.ax(1152, 72, 1844, 626)
     _mars_axes(ax_s, grid_axis="x")
     tasks_sh = [
-        ("Overall Disorder", C.STACK_COLORS[0]),
-        ("Depression", "#DF5951"),
-        ("Anxiety", C.STACK_COLORS[5]),
-        ("Suicidal Ideation", "#C4ABE9"),
+        ("Overall Disorder", GRP_COLORS["Overall Disorder"]),
+        ("Depression", GRP_COLORS["Depression"]),
+        ("Anxiety", GRP_COLORS["Anxiety"]),
+        ("Suicidal Ideation", GRP_COLORS["Suicidal Ideation"]),
     ]
     all_keys = [x["key"] for x in summary["shap_analysis"]["Overall Disorder"]["feature_shap"]]
     lbl_map = {x["key"]: x["label"] for x in summary["shap_analysis"]["Overall Disorder"]["feature_shap"]}
@@ -482,12 +480,12 @@ def build_behavioral_corr_shap():
     items_g = sorted(r_dict.items(), key=lambda kv: kv[1], reverse=True)
     yg = np.arange(len(items_g))[::-1]
     vals_g = [v for _, v in items_g]
-    clrs_g = [C.STACK_COLORS[1] if "motion" not in k else "#C4ABE9" for k, _ in items_g]
+    clrs_g = [U["aqua"] if "motion" not in k else U["lavender"] for k, _ in items_g]
     ax_f.barh(yg, vals_g, height=0.66, color=clrs_g, ec="#333333", lw=0.38, zorder=3)
-    ax_f.axvline(summary["cohort_qc"]["face_geom_pred_r_mean"], color="#DF5951", lw=0.9, ls=(0, (3, 2)), zorder=4)
+    ax_f.axvline(summary["cohort_qc"]["face_geom_pred_r_mean"], color=U["coral_deep"], lw=0.9, ls=(0, (3, 2)), zorder=4)
     ax_f.text(summary["cohort_qc"]["face_geom_pred_r_mean"] + 0.025, 1.0,
               f"Mean r = {summary['cohort_qc']['face_geom_pred_r_mean']:.2f}",
-              fontsize=4.65, fontweight="bold", color="#DF5951", va="center")
+              fontsize=4.65, fontweight="bold", color=U["coral_deep"], va="center")
     ax_f.set_yticks(yg)
     ax_f.set_yticklabels([pretty_geom.get(k, k) for k, _ in items_g], fontsize=4.45, color="#1A1A1A")
     ax_f.set_xlim(0.0, 0.96)
@@ -500,12 +498,12 @@ def build_behavioral_corr_shap():
     _mars_axes(ax_st, grid_axis="x")
     stab = summary["split_half_stability"]
     st_doms = [
-        ("Overall Disorder", "Overall\ndisorder", C.STACK_COLORS[0]),
-        ("Anxiety", "Dual\nanxiety", C.STACK_COLORS[5]),
-        ("Depression", "Dual\ndepression", "#DF5951"),
-        ("Sleep Problems", "Sleep\nproblems", C.STACK_COLORS[1]),
-        ("Somatic Symptoms", "Somatic\nsymptoms", "#46D5C1"),
-        ("Suicidal Ideation", "Suicidal\nideation", "#C4ABE9"),
+        ("Overall Disorder", "Overall\ndisorder", GRP_COLORS["Overall Disorder"]),
+        ("Anxiety", "Dual\nanxiety", GRP_COLORS["Anxiety"]),
+        ("Depression", "Dual\ndepression", GRP_COLORS["Depression"]),
+        ("Sleep Problems", "Sleep\nproblems", GRP_COLORS["Sleep Problems"]),
+        ("Somatic Symptoms", "Somatic\nsymptoms", U["aqua"]),
+        ("Suicidal Ideation", "Suicidal\nideation", GRP_COLORS["Suicidal Ideation"]),
     ]
     yst = np.arange(len(st_doms))[::-1]
     for si, (dk, dlbl, clr) in enumerate(st_doms):
