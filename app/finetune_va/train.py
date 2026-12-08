@@ -246,9 +246,66 @@ def _denorm_logits(values, task, target_norm):
     return values * std + mean
 
 
+def _fit_train_logit_bias(train_truth, train_probabilities, task, classes):
+    """Leak-free threshold calibration: fit optimal F1 thresholds strictly on train split."""
+    probs = np.asarray(train_probabilities, dtype=np.float64)
+    truth = np.asarray(train_truth)
+    grid = np.linspace(0.15, 0.85, 15)
+
+    def _f1_bin(y_true, y_pred):
+        tp = float(np.sum((y_true == 1) & (y_pred == 1)))
+        fp = float(np.sum((y_true == 0) & (y_pred == 1)))
+        fn = float(np.sum((y_true == 1) & (y_pred == 0)))
+        denom = 2.0 * tp + fp + fn
+        return (2.0 * tp / denom) if denom > 0 else 0.0
+
+    if task == 'classification' and classes == 2 and probs.ndim == 2 and probs.shape[1] == 2:
+        y = (truth.reshape(-1) == 1).astype(np.int32)
+        p1 = probs[:, 1]
+        best_t, best_f1 = 0.5, -1.0
+        for t in grid:
+            pred = (p1 >= t).astype(np.int32)
+            f1 = 0.5 * (_f1_bin(y, pred) + _f1_bin(1 - y, 1 - pred))
+            if f1 > best_f1:
+                best_f1, best_t = f1, float(t)
+        shift = -float(np.log(best_t / (1.0 - best_t)))
+        return np.asarray([0.0, shift], dtype=np.float64)
+    if task == 'multi_label_classification' and probs.ndim == 2:
+        y_mat = truth.astype(np.int32)
+        shifts = np.zeros(probs.shape[1], dtype=np.float64)
+        for c in range(probs.shape[1]):
+            yc, pc = y_mat[:, c], probs[:, c]
+            best_t, best_f1 = 0.5, -1.0
+            for t in grid:
+                f1 = _f1_bin(yc, (pc >= t).astype(np.int32))
+                if f1 > best_f1:
+                    best_f1, best_t = f1, float(t)
+            shifts[c] = -float(np.log(best_t / (1.0 - best_t)))
+        return shifts
+    return None
+
+
+def _swap_ema_weights(raw, ema_state):
+    backup = {}
+    with torch.no_grad():
+        for name, param in raw.named_parameters():
+            if name in ema_state:
+                backup[name] = param.data.detach().clone()
+                param.data.copy_(ema_state[name].to(device=param.device, dtype=param.dtype))
+    return backup
+
+
+def _restore_ema_weights(raw, backup):
+    with torch.no_grad():
+        for name, param in raw.named_parameters():
+            if name in backup:
+                param.data.copy_(backup[name])
+
+
 @torch.no_grad()
 def evaluate(model, loader, device, task, classes, epoch_number=None, total_epochs=None,
-             criterion=None, branch_weight=0.0, target_norm=None, amp_dtype=torch.bfloat16, mixed=False):
+             criterion=None, branch_weight=0.0, target_norm=None, amp_dtype=torch.bfloat16, mixed=False,
+             logit_bias=None):
     model.eval()
     raw = _unwrap(model)
     records = []
@@ -299,7 +356,10 @@ def evaluate(model, loader, device, task, classes, epoch_number=None, total_epoc
         records = [r for shard in gathered for r in shard]
     if not records:
         raise ValueError('empty validation split')
-    metrics, predictions, probabilities, matrix = task_metrics([r['truth'] for r in records], [r['logits'] for r in records], task, classes)
+    eval_logits = [r['logits'] for r in records]
+    if logit_bias is not None:
+        eval_logits = (np.asarray(eval_logits, dtype=np.float64) + logit_bias).tolist()
+    metrics, predictions, probabilities, matrix = task_metrics([r['truth'] for r in records], eval_logits, task, classes)
     for mode in raw.va.enabled_modes:
         branch_metrics, _, _, _ = task_metrics([r['truth'] for r in records], [r['branches'][mode] for r in records], task, classes)
         metrics.update({f'{mode}_{key}': value for key, value in branch_metrics.items()})
@@ -451,6 +511,17 @@ def main(args):
     opt['total_steps'] = epochs * len(train_loader)
     if int(opt.get('warmup_steps', 0)) == 0 and float(opt.get('warmup_ratio', 0.0)) > 0:
         opt['warmup_steps'] = max(1, int(opt['total_steps'] * float(opt['warmup_ratio'])))
+    ema_enabled = bool(cfg.get('ema_enabled', False))
+    ema_decay = float(cfg.get('ema_decay', 0.99))
+    threshold_tuning = bool(cfg.get('threshold_tuning', False))
+    ema_state = None
+    if ema_enabled:
+        ema_state = {name: param.data.detach().float().clone()
+                     for name, param in raw.named_parameters() if param.is_floating_point()}
+        if rank == 0:
+            LOGGER.info('VA finetune EMA enabled (decay=%.4f)', ema_decay)
+    if threshold_tuning and rank == 0:
+        LOGGER.info('VA finetune train-calibrated threshold_tuning enabled (leak-free)')
     base_req_grad = {name: param.requires_grad for name, param in raw.named_parameters()}
     step, start_epoch, best_score, stale, history = 0, 0, -float('inf'), 0, []
     if resume:
@@ -507,6 +578,11 @@ def main(args):
             scaler.update()
             if scaler.get_scale() >= old_scale:
                 step += 1
+                if ema_state is not None:
+                    with torch.no_grad():
+                        for name, param in raw.named_parameters():
+                            if name in ema_state:
+                                ema_state[name].lerp_(param.data.detach().float(), 1.0 - ema_decay)
             running += float(loss.detach()) * batch['label'].shape[0]
             count += batch['label'].shape[0]
             train_paths.extend(batch['video_path'])
@@ -527,51 +603,57 @@ def main(args):
             running, count = totals.tolist()
         train_metrics, train_predictions, train_probabilities, _ = task_metrics(
             train_truth, train_logits, task, classes)
-        metrics, records, predictions, probabilities, matrix, val_loss = evaluate(
-            model, val_loader, device, task, classes, epoch + 1, epochs, criterion, branch_weight, target_norm,
-            amp_dtype=amp_dtype, mixed=mixed)
-        score_key = cfg.get('best_metric', 'mae' if task == 'regression' else 'f1_macro')
-        score_sign = -1 if cfg.get('best_metric_mode', 'min' if task == 'regression' else 'max') == 'min' else 1
-        score = metrics[score_key] * score_sign
-        improved = score > best_score
-        if improved:
-            best_score, stale = score, 0
-        else:
-            stale += 1
-        row = dict(epoch=epoch + 1, step=step, train_loss=running / max(count, 1), val_loss=val_loss,
-                   train_samples=len(train_truth), val_samples=len(records),
-                   lr=float(max(g['lr'] for g in optimizer.param_groups)),
-                   weight_decay=float(max(g.get('weight_decay', 0.0) for g in optimizer.param_groups)), **norms,
-                   **{f'train_{key}': value for key, value in train_metrics.items() if not key.startswith('class_')},
-                   **{f'val_{key}': value for key, value in metrics.items() if not key.startswith('class_')})
-        if matrix is not None:
-            row.update({f'cm_{i}_{j}': int(matrix[i, j]) for i in range(classes) for j in range(classes)})
-        if raw.strategy == 'separate_logits':
-            row.update({f'branch_weight_{mode}': float(raw.branch_weights[i]) for i, mode in enumerate(raw.va.enabled_modes)})
-        history.append(row)
-        if rank == 0:
-            # The shared writer handles older checkpoint rows with fewer columns.
-            write_history_csv(history, folder / 'logs/history.csv')
-            with (folder / 'logs/predictions.csv').open('w', newline='') as handle:
-                writer = csv.DictWriter(handle, fieldnames=['pair_id', 'video_path', 'audio_path', 'truth', 'prediction', 'probabilities', 'branch_logits'])
-                writer.writeheader()
-                for index, record in enumerate(records):
-                    writer.writerow({**{k: record[k] for k in ('pair_id', 'video_path', 'audio_path', 'truth')},
-                        'prediction': np.asarray(predictions[index]).tolist(), 'probabilities': np.asarray(probabilities[index]).tolist(),
-                        'branch_logits': record['branches']})
-            if matrix is not None:
-                np.savetxt(folder / 'logs/confusion_matrix.csv', matrix, fmt='%d', delimiter=',')
+        logit_bias = _fit_train_logit_bias(train_truth, train_probabilities, task, classes) if threshold_tuning else None
+        ema_backup = _swap_ema_weights(raw, ema_state) if ema_state is not None else None
+        try:
+            metrics, records, predictions, probabilities, matrix, val_loss = evaluate(
+                model, val_loader, device, task, classes, epoch + 1, epochs, criterion, branch_weight, target_norm,
+                amp_dtype=amp_dtype, mixed=mixed, logit_bias=logit_bias)
+            score_key = cfg.get('best_metric', 'mae' if task == 'regression' else 'f1_macro')
+            score_sign = -1 if cfg.get('best_metric_mode', 'min' if task == 'regression' else 'max') == 'min' else 1
+            score = metrics[score_key] * score_sign
+            improved = score > best_score
             if improved:
-                _write_best_reports(folder / 'logs', epoch + 1, task, classes,
-                                    train_paths, train_truth, np.asarray(train_logits),
-                                    train_predictions, train_probabilities, records, metrics,
-                                    predictions, probabilities, matrix, val_loss, raw.va.enabled_modes)
-            save_metric_curves(history, folder / 'logs/metrics_curves.png')
-            LOGGER.info(_epoch_summary(epoch + 1, task, row, best_score * score_sign))
-        extra = dict(best_score=best_score, stale_epochs=stale, history=history, stage='finetune', task=task,
-                     target_norm=list(target_norm) if target_norm is not None else None)
-        if improved:
-            _save_all(folder / 'best.pt', model, optimizer, scaler, None, step, epoch + 1, args, 0, **extra)
+                best_score, stale = score, 0
+            else:
+                stale += 1
+            row = dict(epoch=epoch + 1, step=step, train_loss=running / max(count, 1), val_loss=val_loss,
+                       train_samples=len(train_truth), val_samples=len(records),
+                       lr=float(max(g['lr'] for g in optimizer.param_groups)),
+                       weight_decay=float(max(g.get('weight_decay', 0.0) for g in optimizer.param_groups)), **norms,
+                       **{f'train_{key}': value for key, value in train_metrics.items() if not key.startswith('class_')},
+                       **{f'val_{key}': value for key, value in metrics.items() if not key.startswith('class_')})
+            if matrix is not None:
+                row.update({f'cm_{i}_{j}': int(matrix[i, j]) for i in range(classes) for j in range(classes)})
+            if raw.strategy == 'separate_logits':
+                row.update({f'branch_weight_{mode}': float(raw.branch_weights[i]) for i, mode in enumerate(raw.va.enabled_modes)})
+            history.append(row)
+            if rank == 0:
+                # The shared writer handles older checkpoint rows with fewer columns.
+                write_history_csv(history, folder / 'logs/history.csv')
+                with (folder / 'logs/predictions.csv').open('w', newline='') as handle:
+                    writer = csv.DictWriter(handle, fieldnames=['pair_id', 'video_path', 'audio_path', 'truth', 'prediction', 'probabilities', 'branch_logits'])
+                    writer.writeheader()
+                    for index, record in enumerate(records):
+                        writer.writerow({**{k: record[k] for k in ('pair_id', 'video_path', 'audio_path', 'truth')},
+                            'prediction': np.asarray(predictions[index]).tolist(), 'probabilities': np.asarray(probabilities[index]).tolist(),
+                            'branch_logits': record['branches']})
+                if matrix is not None:
+                    np.savetxt(folder / 'logs/confusion_matrix.csv', matrix, fmt='%d', delimiter=',')
+                if improved:
+                    _write_best_reports(folder / 'logs', epoch + 1, task, classes,
+                                        train_paths, train_truth, np.asarray(train_logits),
+                                        train_predictions, train_probabilities, records, metrics,
+                                        predictions, probabilities, matrix, val_loss, raw.va.enabled_modes)
+                save_metric_curves(history, folder / 'logs/metrics_curves.png')
+                LOGGER.info(_epoch_summary(epoch + 1, task, row, best_score * score_sign))
+            extra = dict(best_score=best_score, stale_epochs=stale, history=history, stage='finetune', task=task,
+                         target_norm=list(target_norm) if target_norm is not None else None)
+            if improved:
+                _save_all(folder / 'best.pt', model, optimizer, scaler, None, step, epoch + 1, args, 0, **extra)
+        finally:
+            if ema_backup is not None:
+                _restore_ema_weights(raw, ema_backup)
         if save_latest:
             _save_all(folder / 'latest.pt', model, optimizer, scaler, None, step, epoch + 1, args, 0, **extra)
         if patience > 0 and stale >= patience:
