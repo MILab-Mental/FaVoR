@@ -41,6 +41,9 @@ SHORT_35 = {
     "AVSiam Large (Domain Adaption from Scratch)": "AVSiam-L (DA-S)",
     "LeAVJEPA (Domain Adaption from Scratch)": "LeAVJEPA (DA-S)",
     "Social-MAE (Domain Adaption from Scratch)": "Social-MAE (DA-S)",
+    "FaVoR (A)": "FaVoR-A",
+    "FaVoR (V)": "FaVoR-V",
+    "FaVoR (VA)": "FaVoR-VA",
 }
 
 # Strictly imported from common.py unified Fig. 1b spectrum

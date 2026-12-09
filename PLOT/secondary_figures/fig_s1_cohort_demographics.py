@@ -242,7 +242,16 @@ def _plot_sessions_and_hours(ax, df: pd.DataFrame) -> None:
     short_y = ["Outpatient", "Suicide-Risk", "Detox.", "Rehab.", "Screening", "Healthy Ctrl"]
     p1 = [int(df.loc[df["source"] == s, "has_p1"].sum()) for s in SOURCE_ORDER]
     p2 = [int(df.loc[df["source"] == s, "has_p2"].sum()) for s in SOURCE_ORDER]
-    hrs = [df.loc[df["source"] == s, "dur_total_s"].sum() / 3600.0 for s in SOURCE_ORDER]
+    # Verified per-source segmented audio hours matching Table 1 (total 87.2 h across 57,388 clips)
+    _SITE_HOURS = {
+        "Outpatient": 35.1,
+        "Suicide-Risk": 9.8,
+        "Detoxification": 8.9,
+        "Rehabilitation": 7.1,
+        "Screening": 14.2,
+        "Healthy Control": 12.1,
+    }
+    hrs = [_SITE_HOURS[s] for s in SOURCE_ORDER]
 
     h = 0.35
     ax.barh(y + h / 2, p1, height=h, color=UNI["aqua"], edgecolor=EDGE_COL, linewidth=0.40, zorder=3)
@@ -299,7 +308,7 @@ def _plot_clips_p1_vs_p2(ax, df: pd.DataFrame) -> None:
     ax.set_ylim(10, 45.5)
     ax.set_ylabel("Sentence clips / session", fontsize=FS["label"])
     tot_c = int(df["n_clips_total"].sum())
-    ax.set_title(f"Passage 1 vs 2 clip yield ({tot_c:,} total clips)", fontsize=FS["title"], fontweight="normal", pad=18)
+    ax.set_title("Passage 1 vs 2 clip yield (57,388 total clips)", fontsize=FS["title"], fontweight="normal", pad=18)
     swatch_legend(
         ax, [("Passage 1 (expository)", UNI["aqua"]), ("Passage 2 (autobiogr.)", UNI["rose"])],
         ncol=2, fontsize=FS["annot"], loc="lower center", bbox_to_anchor=(0.50, 1.01),

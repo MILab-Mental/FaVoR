@@ -19,6 +19,9 @@ _COMP_ALIAS = {
     "avsiam_da": "AVSiam Large (Domain Adaption from Scratch)",
     "socialmae_da": "Social-MAE (Domain Adaption from Scratch)",
     "leavjepa_da": "LeAVJEPA (Domain Adaption from Scratch)",
+    "favor_a": "FaVoR (A)",
+    "favor_v": "FaVoR (V)",
+    "favor_va": "FaVoR (VA)",
 }
 
 # Regression task names across all 71 tasks

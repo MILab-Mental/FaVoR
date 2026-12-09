@@ -79,7 +79,7 @@ TABLE2_TASKS: list[tuple[str, str]] = [
     ("MER2023-emotion", "MER2023 Emotion (6-class)"),
     ("MER242526-emotion", "MER242526 Emotion (6-class)"),
     ("EmotionTalk-emotion", "EmotionTalk Emotion (7-class)"),
-    ("IEMOCAP-emotion", "IEMOCAP Emotion (4-class)"),
+    ("IEMOCAP-emotion", "IEMOCAP Emotion (9-class)"),
     ("RAVDESS-intensity", "RAVDESS Intensity (2-class)"),
     # Panel B2: 1 public open-set multi-label task
     ("MER242526-26openset", "MER242526 Open-Set (23-label)"),
@@ -217,7 +217,8 @@ def render_table2(boot: dict, n_train: dict[str, int]) -> list[str]:
             r"The strongest competing baseline among \nBaselines{} evaluated models is selected by Macro-F1 (classification and multi-label) or MAE (regression); complete \nModels{}-model tables appear in Supplementary Section~\ref{sec:supp-full-results}. "
             r"Columns $n_{\text{tr}}/n_{\text{ev}}$ report training and evaluation counts (reading sessions for Panel~A; utterance clips for Panel~B). "
             r"Better scores per metric between \favorVA{} and the strongest baseline are in \textbf{bold}. "
-            r"Two-sided paired bootstrap significance against \favorVA{}: $^*$ $P<0.05$, $^{**}$ $P<0.01$, $^{***}$ $P<0.001$, NS $P\ge 0.05$.}"
+            r"Two-sided paired bootstrap significance against \favorVA{}: $^*$ $P<0.05$, $^{**}$ $P<0.01$, $^{***}$ $P<0.001$, NS $P\ge 0.05$. "
+            r"Abbreviations: CAV-MAE S++, CAV-MAE Scale++; DA, continued domain adaptation; DA-S, from-scratch domain adaptation.}"
         ),
         r"\label{tab:main_results_summary}",
         r"\scriptsize",

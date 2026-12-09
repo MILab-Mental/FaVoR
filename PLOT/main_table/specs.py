@@ -52,39 +52,39 @@ class MetricSpec:
 # 22-28 Public affective & mental health continuous regression (7 MAE / R^2 tasks)
 TASKS: tuple[TaskSpec, ...] = (
     # Clinician comprehensive diagnosis (4)
-    TaskSpec("RESULT-total", "mental", "classification", "RESULT-total"),
-    TaskSpec("RESULT-Depression", "mental", "classification", "RESULT-Depression"),
-    TaskSpec("RESULT-Anxiety", "mental", "classification", "RESULT-Anxiety"),
-    TaskSpec("MINI", "mental", "classification", "MINI"),
+    TaskSpec("RESULT-total", "mental", "classification", "Clinician-assessed overall disorder"),
+    TaskSpec("RESULT-Depression", "mental", "classification", "Clinician-assessed depression"),
+    TaskSpec("RESULT-Anxiety", "mental", "classification", "Clinician-assessed anxiety"),
+    TaskSpec("MINI", "mental", "classification", "MINI suicidality (3-class)"),
     # Broad & high-risk screening (3)
-    TaskSpec("SCL-Overall", "mental", "classification", "SCL-Overall"),
-    TaskSpec("DSM-SuicidalIdeation", "mental", "classification", "DSM-SuicidalIdeation"),
-    TaskSpec("DSM-SleepProblems", "mental", "classification", "DSM-SleepProblems"),
+    TaskSpec("SCL-Overall", "mental", "classification", "SCL-90 global distress"),
+    TaskSpec("DSM-SuicidalIdeation", "mental", "classification", "DSM-5 suicidal ideation"),
+    TaskSpec("DSM-SleepProblems", "mental", "classification", "DSM-5 sleep problems"),
     # Dual-verified DSM-5 x SCL-90 syndromes (6)
-    TaskSpec("DSMxSCL-Depression", "mental", "classification", "DSMxSCL-Depression"),
-    TaskSpec("DSMxSCL-Anxiety", "mental", "classification", "DSMxSCL-Anxiety"),
-    TaskSpec("DSMxSCL-SomaticSymptoms", "mental", "classification", "DSMxSCL-SomaticSymptoms"),
-    TaskSpec("DSMxSCL-ObsessiveCompulsive", "mental", "classification", "DSMxSCL-ObsessiveCompulsive"),
-    TaskSpec("DSMxSCL-AngerHostility", "mental", "classification", "DSMxSCL-AngerHostility"),
-    TaskSpec("DSMxSCL-PersonalityInterpersonal", "mental", "classification", "DSMxSCL-PersonalityInterpersonal"),
+    TaskSpec("DSMxSCL-Depression", "mental", "classification", "DSM-5 x SCL-90 depression"),
+    TaskSpec("DSMxSCL-Anxiety", "mental", "classification", "DSM-5 x SCL-90 anxiety"),
+    TaskSpec("DSMxSCL-SomaticSymptoms", "mental", "classification", "DSM-5 x SCL-90 somatic symptoms"),
+    TaskSpec("DSMxSCL-ObsessiveCompulsive", "mental", "classification", "DSM-5 x SCL-90 OCD"),
+    TaskSpec("DSMxSCL-AngerHostility", "mental", "classification", "DSM-5 x SCL-90 anger/hostility"),
+    TaskSpec("DSMxSCL-PersonalityInterpersonal", "mental", "classification", "DSM-5 x SCL-90 interpersonal functioning"),
     # Public discrete affective classification (7)
-    TaskSpec("RAVDESS-emotion", "ordinary", "classification", "RAVDESS-emotion"),
-    TaskSpec("CREMA-D-emotion", "ordinary", "classification", "CREMA-D-emotion"),
-    TaskSpec("MER2023-emotion", "ordinary", "classification", "MER2023-emotion"),
-    TaskSpec("MER242526-emotion", "ordinary", "classification", "MER242526-emotion"),
-    TaskSpec("EmotionTalk-emotion", "ordinary", "classification", "EmotionTalk-emotion"),
-    TaskSpec("IEMOCAP-emotion", "ordinary", "classification", "IEMOCAP-emotion"),
-    TaskSpec("RAVDESS-intensity", "ordinary", "classification", "RAVDESS-intensity"),
+    TaskSpec("RAVDESS-emotion", "ordinary", "classification", "RAVDESS Emotion (8-class)"),
+    TaskSpec("CREMA-D-emotion", "ordinary", "classification", "CREMA-D Emotion (6-class)"),
+    TaskSpec("MER2023-emotion", "ordinary", "classification", "MER2023 Emotion (6-class)"),
+    TaskSpec("MER242526-emotion", "ordinary", "classification", "MER242526 Emotion (6-class)"),
+    TaskSpec("EmotionTalk-emotion", "ordinary", "classification", "EmotionTalk Emotion (7-class)"),
+    TaskSpec("IEMOCAP-emotion", "ordinary", "classification", "IEMOCAP Emotion (9-class)"),
+    TaskSpec("RAVDESS-intensity", "ordinary", "classification", "RAVDESS Intensity (2-class)"),
     # Public open-set multi-label classification (1)
-    TaskSpec("MER242526-26openset", "ordinary", "multilabel", "MER242526-26openset"),
+    TaskSpec("MER242526-26openset", "ordinary", "multilabel", "MER242526 Open-Set (23-label)"),
     # Public affective & mental health continuous regression (7)
-    TaskSpec("CREMA-D-intensity", "ordinary", "regression", "CREMA-D-intensity"),
-    TaskSpec("MER2023-pos-intensity", "ordinary", "regression", "MER2023-pos-intensity"),
-    TaskSpec("MER242526-pos-intensity", "ordinary", "regression", "MER242526-pos-intensity"),
-    TaskSpec("IEMOCAP-valence", "ordinary", "regression", "IEMOCAP-valence"),
-    TaskSpec("IEMOCAP-activation", "ordinary", "regression", "IEMOCAP-activation"),
-    TaskSpec("IEMOCAP-dominance", "ordinary", "regression", "IEMOCAP-dominance"),
-    TaskSpec("AVEC2014-PHQ", "ordinary", "regression", "AVEC2014-PHQ"),
+    TaskSpec("CREMA-D-intensity", "ordinary", "regression", "CREMA-D Intensity"),
+    TaskSpec("MER2023-pos-intensity", "ordinary", "regression", "MER2023 Valence Intensity"),
+    TaskSpec("MER242526-pos-intensity", "ordinary", "regression", "MER242526 Valence Intensity"),
+    TaskSpec("IEMOCAP-valence", "ordinary", "regression", "IEMOCAP Valence"),
+    TaskSpec("IEMOCAP-activation", "ordinary", "regression", "IEMOCAP Activation"),
+    TaskSpec("IEMOCAP-dominance", "ordinary", "regression", "IEMOCAP Dominance"),
+    TaskSpec("AVEC2014-PHQ", "ordinary", "regression", "AVEC2014-PHQ (Depression)"),
 )
 
 TASK_BY_NAME: dict[str, TaskSpec] = {t.name: t for t in TASKS}
@@ -137,7 +137,7 @@ MODELS: tuple[ModelSpec, ...] = (
     ModelSpec("eat_da", "EAT (DA)", "A", "baseline", "eat-large-20ep", "continued-pretrained"),
     ModelSpec("wavjepa_da", "WavJEPA (DA)", "A", "baseline", "wavjepa-base", "continued-pretrained"),
     ModelSpec("audiomae_da", "AudioMAE Large (DA-S)", "A", "baseline", "audiomae-large", "scratch-pretrained"),
-    ModelSpec("favor_a", "FaVoR (A)", "A", "favor", is_ours=True),
+    ModelSpec("favor_a", "FaVoR-A", "A", "favor", is_ours=True),
     # Video (12): Direct (9) -> DA (2) -> Ours (1)
     ModelSpec("clip", "CLIP", "V", "baseline", "clip-vit-large-patch14", "direct"),
     ModelSpec("dinov2", "DINOv2", "V", "baseline", "dinov2-vit-large-patch14", "direct"),
@@ -150,7 +150,7 @@ MODELS: tuple[ModelSpec, ...] = (
     ModelSpec("vjepa2", "V-JEPA 2", "V", "baseline", "vjepa2-vit-large", "direct"),
     ModelSpec("videomae_da", "VideoMAE (DA)", "V", "baseline", "videomae-vit-large-patch16", "continued-pretrained"),
     ModelSpec("maskfeat_da", "MaskFeat (DA)", "V", "baseline", "maskfeat-mvit-large", "continued-pretrained"),
-    ModelSpec("favor_v", "FaVoR (V)", "V", "favor", is_ours=True),
+    ModelSpec("favor_v", "FaVoR-V", "V", "favor", is_ours=True),
     # Audio-Visual (9): Direct (4) -> DA (1) -> DA-S (3) -> Ours (1)
     ModelSpec("languagebind", "LanguageBind", "VA", "baseline", "languagebind-audio-large-video-large-v1-5", "direct"),
     ModelSpec("cavmae", "CAV-MAE Scale++", "VA", "baseline", "cav-mae-scale-plus-plus", "direct"),
@@ -160,7 +160,7 @@ MODELS: tuple[ModelSpec, ...] = (
     ModelSpec("avsiam_da", "AVSiam Large (DA-S)", "VA", "baseline", "avsiam-large", "scratch-pretrained"),
     ModelSpec("socialmae_da", "Social-MAE (DA-S)", "VA", "baseline", "social-mae", "scratch-pretrained"),
     ModelSpec("leavjepa_da", "LeAVJEPA (DA-S)", "VA", "baseline", "leavjepa-large", "scratch-pretrained"),
-    ModelSpec("favor_va", "FaVoR (VA)", "VA", "favor", is_ours=True),
+    ModelSpec("favor_va", "FaVoR-VA", "VA", "favor", is_ours=True),
 )
 
 MODEL_BY_KEY: dict[str, ModelSpec] = {m.key: m for m in MODELS}
