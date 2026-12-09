@@ -11,19 +11,19 @@ INTERP_DIR = Path(__file__).resolve().parents[2] / "OUTPUT/interpretability"
 # Panel c: ALL 13 clinical Mental Core tasks in canonical clinical-tier order (AUC-ROC %)
 # Comprehensive diagnosis (4) -> Broad & high-risk screening (3) -> Dual-verified DSM x SCL syndromes (6)
 MENTAL_13 = [
-    ("RES Total", "RESULT-total"),
-    ("RES Depr.", "RESULT-Depression"),
-    ("RES Anx.", "RESULT-Anxiety"),
+    ("Clin. Overall", "RESULT-total"),
+    ("Clin. Depr.", "RESULT-Depression"),
+    ("Clin. Anx.", "RESULT-Anxiety"),
     ("MINI", "MINI"),
-    ("SCL Overall", "SCL-Overall"),
-    ("DSM Suicidal", "DSM-SuicidalIdeation"),
-    ("DSM Sleep", "DSM-SleepProblems"),
-    ("DxS Depr.", "DSMxSCL-Depression"),
-    ("DxS Anx.", "DSMxSCL-Anxiety"),
-    ("DxS Somatic", "DSMxSCL-SomaticSymptoms"),
-    ("DxS OCD", "DSMxSCL-ObsessiveCompulsive"),
-    ("DxS Anger", "DSMxSCL-AngerHostility"),
-    ("DxS Pers.", "DSMxSCL-PersonalityInterpersonal"),
+    ("SCL-90 Global", "SCL-Overall"),
+    ("DSM-5 Suicidal", "DSM-SuicidalIdeation"),
+    ("DSM-5 Sleep", "DSM-SleepProblems"),
+    ("Dual Depr.", "DSMxSCL-Depression"),
+    ("Dual Anx.", "DSMxSCL-Anxiety"),
+    ("Dual Somatic", "DSMxSCL-SomaticSymptoms"),
+    ("Dual OCD", "DSMxSCL-ObsessiveCompulsive"),
+    ("Dual Anger", "DSMxSCL-AngerHostility"),
+    ("Dual Interp.", "DSMxSCL-PersonalityInterpersonal"),
 ]
 
 # Panel d: ALL 15 Public AV tasks grouped by task type (contiguous Classification -> Open-Set -> Regression sectors!)
@@ -46,19 +46,19 @@ ORD_15 = [
 ]
 
 BAR_LABELS = {
-    "DSM-SuicidalIdeation": "DSM Suicidal",
-    "DSM-SleepProblems": "DSM Sleep",
-    "SCL-Overall": "SCL-90 Overall",
+    "DSM-SuicidalIdeation": "DSM-5 Suicidal",
+    "DSM-SleepProblems": "DSM-5 Sleep",
+    "SCL-Overall": "SCL-90 Global",
     "DSMxSCL-Depression": "DSM×SCL Depr.",
     "DSMxSCL-Anxiety": "DSM×SCL Anx.",
     "DSMxSCL-SomaticSymptoms": "DSM×SCL Somatic",
     "DSMxSCL-ObsessiveCompulsive": "DSM×SCL OCD",
     "DSMxSCL-AngerHostility": "DSM×SCL Anger",
-    "DSMxSCL-PersonalityInterpersonal": "DSM×SCL Pers.",
-    "MINI": "MINI Diagnosis",
-    "RESULT-total": "RESULT Total",
-    "RESULT-Depression": "RESULT Depr.",
-    "RESULT-Anxiety": "RESULT Anx.",
+    "DSMxSCL-PersonalityInterpersonal": "DSM×SCL Interp.",
+    "MINI": "MINI Suicidality",
+    "RESULT-total": "Clinician Overall",
+    "RESULT-Depression": "Clinician Depr.",
+    "RESULT-Anxiety": "Clinician Anx.",
 }
 
 COL_X = [(48, 416), (486, 854), (924, 1292), (1362, 1730), (1798, 2164)]
@@ -108,7 +108,7 @@ def _draw_panel_b_saliency(cv):
     cv.px.plot([lx0 + 18, lx1 - 18], [ly0 + 266, ly0 + 266], color="#888888", lw=0.5, zorder=3)
     cv.px.text(lx0 + 18, ly0 + 292, f"Query overlap: {qc['spatial_query_mean_offdiag_sq']:.3f}",
                fontsize=4.35, color="#E5E5E5", ha="left", va="center", zorder=3)
-    cv.px.text(lx0 + 18, ly0 + 318, f"Zero-shot FACS r: {qc['face_geom_pred_r_mean']:.2f}",
+    cv.px.text(lx0 + 18, ly0 + 318, f"Zero-shot geometry r: {qc['face_geom_pred_r_mean']:.2f}",
                fontsize=4.35, color="#E5E5E5", ha="left", va="center", zorder=3)
 
     # 4 real RAVDESS clips (Happy, Sad, Angry, Fearful)
@@ -169,7 +169,7 @@ def main():
             label_pad=1.22, tick_fmt="{:.1f}", tick_size=3.8, label_size=4.9,
             fill_alpha=0.0, lw=0.80, shade=True, palette=C.FULL_COLOR)
 
-    cv.text(1624, 434, "Affective & ordinary benchmarks (15 tasks; *MAE inverted)", fontsize=6.4, weight="bold")
+    cv.text(1624, 434, "Public affective & mental health benchmarks (15 tasks; *MAE inverted)", fontsize=6.1, weight="bold")
     ax_d = cv.ax(1151, 452, 2096, 1075)
     series_d = {m: [_ord_metric(m, t) for _, t in ORD_15] for m in C.MODELS_FULL}
     inv_d = [C.TASKS[t]["task_type"] == "regression" for _, t in ORD_15]

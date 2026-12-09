@@ -196,7 +196,7 @@ def _plot_clinician_vs_selfreport(ax, df: pd.DataFrame) -> None:
         ax.bar(x + off, rdf[col], width=w, color=clr, edgecolor=EDGE_COL, linewidth=0.36, zorder=3)
         if col == "kappa":
             for xi, v in zip(x, rdf[col]):
-                ax.text(xi + off, v + 0.02, f"{v:.2f}".replace("0.", "."), ha="center", va="bottom", fontsize=FS["annot"], color=INK)
+                ax.text(xi + off - 0.04, v + 0.025, f"{v:.2f}".replace("0.", "."), ha="center", va="bottom", fontsize=FS["annot"] - 0.5, color=INK)
 
     clean_axes(ax, grid_axis="y")
     ax.set_xticks(x)
@@ -282,7 +282,7 @@ def _plot_instrument_coverage(ax, df: pd.DataFrame) -> None:
 
     ax.set_xticks(np.arange(len(instruments)))
     ax.set_yticks(np.arange(len(SOURCE_ORDER)))
-    ax.set_xticklabels([x[0] for x in instruments], fontsize=FS["annot"])
+    ax.set_xticklabels([x[0] for x in instruments], rotation=28, ha="right", fontsize=FS["annot"])
     ax.set_yticklabels([SOURCE_SHORT[s] for s in SOURCE_ORDER], fontsize=FS["tick"])
     ax.tick_params(length=0)
     for sp in ax.spines.values():

@@ -190,7 +190,7 @@ def _plot_comorbidity_burden_gradient(ax, df: pd.DataFrame) -> None:
     ax.set_ylim(0, tot.max() * 1.18)
     ax.set_xlabel("Concurrent core syndromes (0–7)", fontsize=FS["label"])
     ax.set_ylabel("Participants (n)", fontsize=FS["label"])
-    ax.set_title(f"Comorbidity load vs dx (n={len(sub)})", fontsize=FS["title"], fontweight="normal", pad=16)
+    ax.set_title(f"Comorbidity load vs. diagnosis (n={len(sub)})", fontsize=FS["title"], fontweight="normal", pad=16)
     swatch_legend(
         ax, [("Clin. negative", UNI["aqua"]), ("Clin. positive", UNI["rose"])],
         ncol=2, fontsize=FS["annot"], loc="lower center", bbox_to_anchor=(0.48, 1.01),

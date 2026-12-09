@@ -216,7 +216,7 @@ def _plot_operating_points_13(ax) -> None:
     ax.set_xlabel("Operating performance (%)", fontsize=FS["label"])
     ax.set_title("Rule-in & rule-out operating points (13 tasks)", fontsize=FS["title"], fontweight="normal", pad=16)
     swatch_legend(
-        ax, [("Sens @90%Spec", UNI["rose"]), ("Spec @90%Sens", UNI["aqua"])],
+        ax, [("Sens. at 90% spec.", UNI["rose"]), ("Spec. at 90% sens.", UNI["aqua"])],
         ncol=2, fontsize=FS["annot"], loc="lower center", bbox_to_anchor=(0.45, 1.01),
     )
     add_panel_label(ax, "d", dx=-0.30, dy=1.10)

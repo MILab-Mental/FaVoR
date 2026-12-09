@@ -426,7 +426,7 @@ def test_sizes() -> dict[str, int]:
 
 DOMAIN = {"1": "General", "2": "Emotion", "3": "Mental health"}
 PRETTY = {"voxceleb": "VoxCeleb", "临床": "Private Clinical", "私有临床数据": "Private Clinical",
-          "MER": "MER", "CNC-AV": "CNS-AV", "Androids-Corpus": "Androids",
+          "MER": "MER", "CNC-AV": "CNC-AV", "Androids-Corpus": "Androids",
           "EATD-Corpus": "EATD"}
 
 

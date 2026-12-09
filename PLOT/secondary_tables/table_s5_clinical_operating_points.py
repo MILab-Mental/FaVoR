@@ -121,8 +121,8 @@ def generate(n_boot: int = 1000) -> Path:
             r"\textbf{Clinical Endpoint} & \multicolumn{2}{c}{\textbf{Test Cohort}} & "
             r"\multicolumn{3}{c}{\textbf{Discrimination (95\% Cluster CI)}} & "
             r"\multicolumn{2}{c}{\textbf{Calibration}} & "
-            r"\multicolumn{2}{c}{\textbf{Rule-In (@90\% Spec)}} & "
-            r"\multicolumn{2}{c}{\textbf{Rule-Out (@90\% Sens)}} \\"
+            r"\multicolumn{2}{c}{\textbf{Rule-In (90\% Spec.)}} & "
+            r"\multicolumn{2}{c}{\textbf{Rule-Out (90\% Sens.)}} \\"
         ),
         r"\cmidrule(lr){2-3} \cmidrule(lr){4-6} \cmidrule(lr){7-8} \cmidrule(lr){9-10} \cmidrule(lr){11-12}",
         (

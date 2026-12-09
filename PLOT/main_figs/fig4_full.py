@@ -211,7 +211,7 @@ def main():
     shap_tasks = ["Overall Disorder", "Depression", "Anxiety", "Suicidal Ideation"]
     shap_lbls = ["Overall\ndisorder", "Depression", "Anxiety", "Suicidal\nideation"]
     ch_order = [("Vocal", "Vocal prosody"), ("Facial", "Facial kinematics"),
-                ("AV", "AV coupling"), ("Temporal", "Temporal")]
+                ("AV", "AV synchrony"), ("Temporal", "Temporal")]
     xs_c = np.arange(len(shap_tasks))
     bottoms = np.full(len(shap_tasks), 50.0)
     for ch_k, _ in ch_order:
@@ -228,7 +228,7 @@ def main():
     ax_c.tick_params(axis="x", length=0, pad=3.5)
     ax_c.tick_params(axis="y", labelsize=5.5)
     C.style_yaxis(ax_c, 50.0, 96.0, 10.0, spines=())
-    ax_c.set_ylabel("5-fold OOF behavioral AUROC (%)", fontsize=6.0, labelpad=3.5)
+    ax_c.set_ylabel("5-fold CV behavioral AUROC (%)", fontsize=6.0, labelpad=3.5)
     ax_c.set_title("Exact 2⁴ channel Shapley AUROC decomposition",
                    fontsize=5.9, fontweight="normal", color="#1A1A1A", pad=6)
 
@@ -317,7 +317,7 @@ def main():
               transform=ax_e.transAxes, fontsize=4.9, color=C.UNI["aqua_deep"], ha="left", va="top")
     ax_e.text(0.03, 0.87, f"Depression late–early: {dp_dle:+.2f} dB (P = 0.41, reading fatigue)",
               transform=ax_e.transAxes, fontsize=4.9, color=C.UNI["rose_deep"], ha="left", va="top")
-    ax_e.text(0.97, 0.95, f"Frozen OOF AUROC = {auc_tot:.3f}",
+    ax_e.text(0.97, 0.95, f"Frozen 5-fold CV AUROC = {auc_tot:.3f}",
               transform=ax_e.transAxes, fontsize=4.8, color="#333333", ha="right", va="top")
 
     ax_e.set(xlim=(0.75, 8.25), ylim=(-0.50, 1.58))

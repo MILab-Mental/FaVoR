@@ -126,7 +126,7 @@ def _trapezoid_net(ax, x, y, w, h, fc, node_c1=None, node_c2=None,
         ax.text(x + w / 2, y + h + 14, label, ha="center", va="top",
                 fontsize=fs, fontweight="normal", color=PAL["ink"], zorder=z + 2)
         if sub:
-            ax.text(x + w / 2, y + h + 30, sub, ha="center", va="top",
+            ax.text(x + w / 2, y + h + 36, sub, ha="center", va="top",
                     fontsize=fs * 0.78, color=PAL["sub"], zorder=z + 2)
 
 
@@ -290,7 +290,7 @@ def draw_fig1_panel_a(cv):
     cv.text(452, 304, "Open Multimodal Datasets (29 Public Corpora)", fontsize=5.8, weight="bold", color=PAL["ink"], zorder=2)
     pillars = [
         (36, 286, U["aqua_tint"], U["aqua_deep"], "General AV & Speech (9)",
-         "VoxTube · VoxCeleb\nCNCVS3 · MAGICDATA\nCNCVS2 · AISHELL-1\nCNCVS1 · CNS-AV\nHDTF", "av"),
+         "VoxTube · VoxCeleb\nCNCVS3 · MAGICDATA\nCNCVS2 · AISHELL-1\nCNCVS1 · CNC-AV\nHDTF", "av"),
         (326, 576, U["sage_tint"], U["sage_deep"], "Open Emotion (14)",
          "MER242526 · MER2023\nESD-Chinese · M3ED\nEmotionTalk · CNSCED\nASVP-ESD · IEMOCAP\nEMOVIE · CREMA-D\nCSEMOTIONS · RAVDESS\nEMNS · CASIA", "emo"),
         (616, 866, U["rose_tint"], U["rose_deep"], "Open Mental Health (6)",
@@ -388,7 +388,7 @@ def draw_fig1_panel_d(cv):
 
     _trapezoid_net(ax, 215, 184, 150, 84, fc=PAL["amber_t"], node_c1=PAL["orange"], node_c2=U["peach_mid"],
                    label="", taper=0.14, direction="down", z=3)
-    ax.text(290, 276, "FaVoR-A (Audio-L)", ha="center", va="top", fontsize=4.8, color=PAL["ink"], zorder=5)
+    ax.text(290, 276, "FaVoR-A (Large)", ha="center", va="top", fontsize=4.8, color=PAL["ink"], zorder=5)
 
     # Downward arrows -> horizontal token strips (ROTATED 90 deg!)
     _arrow(ax, 97, 296, 97, 318, color=PAL["steel"], lw=0.9, scale=6.6)
@@ -402,7 +402,7 @@ def draw_fig1_panel_d(cv):
 
     _trapezoid_net(ax, 54, 376, 279, 72, fc=PAL["peach"], node_c1=PAL["coral"], node_c2=PAL["orchid"],
                    label="", taper=0.12, direction="down", z=3)
-    ax.text(W / 2, 412, "Bi-Cross V–A Adapter", ha="center", va="center",
+    ax.text(W / 2, 412, "Bidirectional V–A Fusion", ha="center", va="center",
             fontsize=5.2, weight="bold", color=PAL["ink"],
             bbox=dict(boxstyle="round,pad=0.16", fc="white", ec="none", alpha=0.72), zorder=5)
 
@@ -421,7 +421,7 @@ def draw_fig2_panel_a(cv):
     """Fig. 2a: Exact MARS Fig. 2a minimalism with real RAVDESS frames + spectrogram & peach trapezoid."""
     ax = cv.box(46, 22, 815, 396)
     W, H = 769, 374
-    ax.text(W / 2, 18, "Multi-Clip Instance-8 MIL Screening Workflow", ha="center", va="center",
+    ax.text(W / 2, 18, "Eight-Clip MIL Clinical Screening Workflow", ha="center", va="center",
             fontsize=6.1, color=PAL["ink"], zorder=3)
 
     # Real multi-frame video + real log-Mel spectrogram
@@ -473,7 +473,7 @@ def draw_fig3_panel_a(cv):
     _trapezoid_net(ax, 278, 28, 206, 100, fc=PAL["blue_t"], node_c1=PAL["steel"], node_c2=PAL["sky"],
                    label="FaVoR-V (ViT-L)", fs=5.6, taper=0.14, direction="right", z=3)
     _trapezoid_net(ax, 278, 180, 206, 100, fc=PAL["amber_t"], node_c1=PAL["orange"], node_c2=U["peach_mid"],
-                   label="FaVoR-A (Audio-L)", fs=5.6, taper=0.14, direction="right", z=3)
+                   label="FaVoR-A (Large)", fs=5.6, taper=0.14, direction="right", z=3)
 
     _arrow(ax, 492, 78, 558, 78, lw=1.1)
     _arrow(ax, 492, 228, 558, 228, lw=1.1)
@@ -483,7 +483,7 @@ def draw_fig3_panel_a(cv):
     _arrow(ax, 602, 154, 672, 154, lw=1.15)
     _trapezoid_net(ax, 678, 46, 160, 216, fc=PAL["peach"], node_c1=PAL["coral"], node_c2=PAL["orchid"],
                    label="", taper=0.12, direction="right", z=3)
-    ax.text(758, 154, "Bi-Cross\nV–A Adapter", ha="center", va="center", fontsize=5.9, color=PAL["ink"], linespacing=1.18, zorder=5)
+    ax.text(758, 154, "Bidirectional\nV–A Fusion", ha="center", va="center", fontsize=5.8, color=PAL["ink"], linespacing=1.18, zorder=5)
 
     _arrow(ax, 846, 154, 912, 154, lw=1.15)
     _token_bar(ax, 920, 58, 32, 192, 8, U["rose_tint"], "#333333", lw=0.45, z=4)

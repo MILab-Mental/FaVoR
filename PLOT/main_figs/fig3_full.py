@@ -11,8 +11,8 @@ import schematics as S
 PANEL_B = [("RAVDESS", "RAVDESS-emotion"), ("CREMA-D", "CREMA-D-emotion"),
            ("MER2023", "MER2023-emotion"), ("EmotionTalk", "EmotionTalk-emotion"),
            ("IEMOCAP", "IEMOCAP-emotion")]
-PANEL_C = [("RESULT Total", "RESULT-total"), ("RESULT Depr.", "RESULT-Depression"),
-           ("RESULT Anx.", "RESULT-Anxiety")]
+PANEL_C = [("Clinician Overall", "RESULT-total"), ("Clinician Depr.", "RESULT-Depression"),
+           ("Clinician Anx.", "RESULT-Anxiety")]
 
 TSNE_TASK = "RESULT-total"
 TSNE_CLASS_STYLE = C.TSNE_CLASS_STYLE
@@ -149,7 +149,7 @@ def draw_panel_d_tsne(cv):
 
     # Compact single-line footer directly below Row 3: title + 2 class dots only
     fy = 1068 + 2 * (row_h + gap_y) + row_h + 34
-    cv.text(650, fy, f"Clinical embedding t-SNE — RESULT Total (n = {n_ref})",
+    cv.text(650, fy, f"Clinical embedding t-SNE — Clinician Overall Disorder (n = {n_ref})",
             ha="center", fontsize=5.7, weight="bold", color=C.UNI["ink"])
     for idx, (cls_id, (lbl, col)) in enumerate(TSNE_CLASS_STYLE.items()):
         sx = 1135 + idx * 275
@@ -228,9 +228,9 @@ def main():
     draw_panel_d_tsne(cv)
 
     # e: 3 REAL clinical binary screening ROC curves with AUC [95% CI] legends (MARS Fig. 3e style)
-    roc_boxes = [(108, 1842, 650, 2368, "RESULT-Depression", "RESULT Depression (Clinical)"),
-                 (814, 1842, 1357, 2368, "RESULT-Anxiety", "RESULT Anxiety (Clinical)"),
-                 (1501, 1842, 2043, 2368, "DSM-SuicidalIdeation", "DSM Suicidal Ideation (Clinical)")]
+    roc_boxes = [(108, 1842, 650, 2368, "RESULT-Depression", "Clinician Depression"),
+                 (814, 1842, 1357, 2368, "RESULT-Anxiety", "Clinician Anxiety"),
+                 (1501, 1842, 2043, 2368, "DSM-SuicidalIdeation", "DSM-5 Suicidal Ideation")]
     for x0, y0, x1, y1, task_id, title in roc_boxes:
         ax_r = cv.ax(x0, y0, x1, y1)
         C.draw_roc_panel(ax_r, task_id, C.MODELS_FULL, palette=C.FULL_COLOR, alias=C.FULL_ALIAS)

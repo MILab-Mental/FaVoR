@@ -238,8 +238,8 @@ def benchmark_sankey_records():
         ds = C.PRETTY.get(ds_raw, ds_raw)
         if ds == "Private Clinical":
             prefix = tid.split("-")[0]
-            ds = {"DSM": "Clinical-DSM", "SCL": "Clinical-SCL", "DSMxSCL": "Clinical-DSM×SCL",
-                  "RESULT": "Clinical-RESULT"}.get(prefix, "Clinical-MINI")
+            ds = {"DSM": "DSM-5 Screening", "SCL": "SCL-90 Global", "DSMxSCL": "Dual DSM-5×SCL-90",
+                  "RESULT": "Clinician Outcomes"}.get(prefix, "MINI Suicidality")
             task_cat = {"DSM": "DSM screening", "SCL": "SCL-90 overall", "DSMxSCL": "DSM×SCL joint",
                         "RESULT": "Clinical outcome"}.get(prefix, "MINI diagnosis")
             domain, group = "Clinical", "Mental Core"

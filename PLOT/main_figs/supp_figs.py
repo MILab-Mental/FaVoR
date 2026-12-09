@@ -145,7 +145,7 @@ def build_pretrain_metrics():
         raw = np.clip(hist[col].to_numpy(), -0.1, 1.0)
         ax.plot(x_k, raw, color=clr, alpha=0.14, lw=0.45, zorder=2)
         ax.plot(x_k, ema(raw, 0.08), color=clr, lw=lw, label=lbl, zorder=4)
-    style_pretrain_axes(ax, xlabel="", ylabel="Explained variance ($R^2$)", title="Latent prediction & physical prior skill")
+    style_pretrain_axes(ax, xlabel="", ylabel="Explained variance ($R^2$)", title="Latent prediction & physical-prior R²")
     ax.set_ylim(0.0, 1.02)
     add_unfreeze_marker(ax, y_frac=0.58, show_text=True)
     ax.legend(loc="center right", bbox_to_anchor=(1.0, 0.44), fontsize=4.7, handlelength=1.4,
@@ -166,10 +166,10 @@ def build_pretrain_metrics():
     ax2.spines["top"].set_visible(False)
     ax2.spines["right"].set_linewidth(0.6)
     ax2.spines["right"].set_color(PAL["va"])
-    l3, = ax2.plot(x_k, ema(estd, 0.08), color=PAL["va"], lw=1.15, label="Embedding std (right)", zorder=5)
+    l3, = ax2.plot(x_k, ema(estd, 0.08), color=PAL["va"], lw=1.15, label="Embedding SD (right)", zorder=5)
     ax2.axhline(1.0, color=PAL["va"], lw=0.55, linestyle=":", alpha=0.6, zorder=1)
     ax2.set_ylim(0.15, 1.15)
-    ax2.set_ylabel("Embedding std", fontsize=5.6, color=PAL["va"], labelpad=2.5)
+    ax2.set_ylabel("Embedding SD", fontsize=5.6, color=PAL["va"], labelpad=2.5)
     ax2.tick_params(axis="y", labelsize=5.0, colors=PAL["va"], length=2.0, width=0.55)
     ax.legend([l1, l2, l3], [l.get_label() for l in (l1, l2, l3)], loc="center right",
               bbox_to_anchor=(0.99, 0.42), fontsize=4.65, handlelength=1.35, labelspacing=0.25, frameon=False)
@@ -178,21 +178,21 @@ def build_pretrain_metrics():
     ax = cv.ax(cols[0][0], rows[1][0], cols[0][1], rows[1][1])
     cv.label("d", cols[0][0] - 68, rows[1][0] - 42)
     fg, vg, ag, anc = hist["fusion_grad_norm"].to_numpy(), hist["video_grad_norm"].to_numpy(), hist["audio_grad_norm"].to_numpy(), hist["loss_anc"].to_numpy()
-    l1, = ax.plot(x_k, ema(fg, 0.08), color=PAL["purple"], lw=1.15, label="Fusion grad norm", zorder=4)
-    l2, = ax.plot(x_k, ema(vg, 0.08), color=PAL["v"], lw=1.15, label="Video grad norm", zorder=4)
-    l3, = ax.plot(x_k, ema(ag, 0.08), color=PAL["a"], lw=1.15, label="Audio grad norm", zorder=4)
+    l1, = ax.plot(x_k, ema(fg, 0.08), color=PAL["purple"], lw=1.15, label="Fusion gradient norm", zorder=4)
+    l2, = ax.plot(x_k, ema(vg, 0.08), color=PAL["v"], lw=1.15, label="Video gradient norm", zorder=4)
+    l3, = ax.plot(x_k, ema(ag, 0.08), color=PAL["a"], lw=1.15, label="Audio gradient norm", zorder=4)
     for arr, clr in ((fg, PAL["purple"]), (vg, PAL["v"]), (ag, PAL["a"])):
         ax.plot(x_k, arr, color=clr, alpha=0.10, lw=0.4, zorder=2)
-    style_pretrain_axes(ax, xlabel="Pretraining step (k)", ylabel="Gradient norm", title="Two-stage unfreezing & anchor fidelity")
+    style_pretrain_axes(ax, xlabel="Pretraining step (k)", ylabel="Gradient norm", title="Two-stage unfreezing & drift regularization")
     ax.set_ylim(0.0, 0.48)
     add_unfreeze_marker(ax, y_frac=0.96, show_text=True)
     ax2 = ax.twinx()
     ax2.spines["top"].set_visible(False)
     ax2.spines["right"].set_linewidth(0.6)
     ax2.spines["right"].set_color(PAL["va"])
-    l4, = ax2.plot(x_k, ema(anc, 0.08), color=PAL["va"], lw=1.15, linestyle="--", label="Anchor drift loss (right)", zorder=5)
+    l4, = ax2.plot(x_k, ema(anc, 0.08), color=PAL["va"], lw=1.15, linestyle="--", label="Drift loss (right)", zorder=5)
     ax2.set_ylim(0.0, 0.032)
-    ax2.set_ylabel("Anchor loss", fontsize=5.6, color=PAL["va"], labelpad=2.5)
+    ax2.set_ylabel("Drift loss", fontsize=5.6, color=PAL["va"], labelpad=2.5)
     ax2.tick_params(axis="y", labelsize=5.0, colors=PAL["va"], length=2.0, width=0.55)
     ax2.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.3f"))
     ax.legend([l1, l2, l3, l4], [l.get_label() for l in (l1, l2, l3, l4)], loc="upper right",
@@ -268,7 +268,7 @@ def build_qualitative_cases():
         scl_s = f"{c['scl_total']:.0f}" if c["scl_total"] is not None else "—"
         dsm_s = f"{c['dsm_total']:.0f}" if c["dsm_total"] is not None else "—"
         mini_s = f"{c['mini_score']:.0f}" if c["mini_score"] is not None else "—"
-        row_hdr = (f"{tag}  ({c['anon_id']}, Passage {c['passage']}, {c['n_total_clips']} clips)  |  "
+        row_hdr = (f"{tag}  ({c['anon_id'].replace('-', ' ')}, Passage {c['passage']}, {c['n_total_clips']} clips)  |  "
                    f"FaVoR-VA P = {c['favor_va_prob']:.2f}  ·  SCL-90 = {scl_s}  ·  DSM-23 = {dsm_s}  ·  MINI = {mini_s}")
         cv.px.text(38, y0 + 12, row_hdr, fontsize=5.35, fontweight="bold", color="#1A1A1A", va="center", ha="left")
         if ri > 0:
@@ -305,7 +305,7 @@ def build_qualitative_cases():
         ax_p.set_ylabel("Dyn. range (dB)", fontsize=4.9, color="#1A1A1A", labelpad=2.0)
         ax_p.set_ylim(max(0, float(vdb.min()) - 4.0), float(vdb.max()) + 4.5)
         ax_p.set_xticks(xs)
-        ax_p.set_xticklabels([f"c{i}" for i in xs] if ri == 3 else [], fontsize=4.8)
+        ax_p.set_xticklabels([f"{i}" for i in xs] if ri == 3 else [], fontsize=4.8)
         if ri == 3:
             ax_p.set_xlabel("Chronological reading clip", fontsize=5.0, labelpad=2.0)
         ax_p.tick_params(axis="y", labelsize=4.7, length=2.0, width=0.55)
@@ -379,7 +379,7 @@ def build_behavioral_corr_shap():
         ("MINI_Score", "MINI\n(0–33)"),
     ]
     rows_spec = [
-        ("prob_SCL-Overall", "FaVoR-VA P(SCL-Overall)"),
+        ("prob_SCL-Overall", "FaVoR-VA P(SCL-90 Global)"),
         ("prob_RESULT-Depression", "FaVoR-VA P(Clin. Depr.)"),
         ("prob_DSM-SuicidalIdeation", "FaVoR-VA P(Suicidal)"),
         ("prob_DSMxSCL-Depression", "FaVoR-VA P(Dual Depr.)"),
@@ -447,7 +447,12 @@ def build_behavioral_corr_shap():
         ("Suicidal Ideation", GRP_COLORS["Suicidal Ideation"]),
     ]
     all_keys = [x["key"] for x in summary["shap_analysis"]["Overall Disorder"]["feature_shap"]]
-    lbl_map = {x["key"]: x["label"] for x in summary["shap_analysis"]["Overall Disorder"]["feature_shap"]}
+    _clean_shap_lbl = {
+        "Energy attack (delta-E)": "Energy attack (ΔE)",
+        "Full-face RGB motion": "Full-face facial motion",
+    }
+    lbl_map = {x["key"]: _clean_shap_lbl.get(x["label"], x["label"])
+               for x in summary["shap_analysis"]["Overall Disorder"]["feature_shap"]}
     sh_mat = {t: {x["key"]: x["mean_abs_shap"] for x in summary["shap_analysis"][t]["feature_shap"]} for t, _ in tasks_sh}
     mean_rank = sorted(all_keys, key=lambda k: np.mean([sh_mat[t][k] for t, _ in tasks_sh]), reverse=True)[:12]
     y_f = np.arange(len(mean_rank))[::-1]
@@ -490,7 +495,7 @@ def build_behavioral_corr_shap():
     ax_f.set_yticklabels([pretty_geom.get(k, k) for k, _ in items_g], fontsize=4.45, color="#1A1A1A")
     ax_f.set_xlim(0.0, 0.96)
     ax_f.set_xlabel("Zero-shot Pearson r vs. 68-pt landmarks", fontsize=4.9, labelpad=2.5)
-    ax_f.set_title("16-dim FACS prior fidelity (17,530 clips)", fontsize=5.4, fontweight="normal", color="#1A1A1A", pad=4.0)
+    ax_f.set_title("16-dim facial-geometry fidelity (17,530 clips)", fontsize=5.4, fontweight="normal", color="#1A1A1A", pad=4.0)
     ax_f.tick_params(axis="x", labelsize=4.7, length=2.2)
     ax_f.tick_params(axis="y", length=0)
 

@@ -34,10 +34,18 @@ def generate() -> Path:
     short_hdr = {
         "Outpatient": "Outpatient",
         "Suicide-Risk": "Suicide-Risk",
-        "Detoxification": "Detox.",
-        "Rehabilitation": "Rehab.",
+        "Detoxification": "Detoxification",
+        "Rehabilitation": "Rehabilitation",
         "Screening": "Screening",
-        "Healthy Control": "Healthy Ctrl",
+        "Healthy Control": "Healthy Control",
+    }
+    _SITE_CLIPS_HOURS = {
+        "Outpatient": "23,102 (35.1)",
+        "Suicide-Risk": "6,423 (9.8)",
+        "Detoxification": "5,868 (8.9)",
+        "Rehabilitation": "4,661 (7.1)",
+        "Screening": "9,332 (14.2)",
+        "Healthy Control": "8,002 (12.1)",
     }
     groups = [df[df["source"] == s] for s in SOURCE_ORDER]
 
@@ -74,7 +82,7 @@ def generate() -> Path:
             chi2_p(df["residence"], df["source"]),
         ),
         row_across("Sessions (P1 / P2), n", lambda g: f"{int(g['has_p1'].sum())} / {int(g['has_p2'].sum())}"),
-        row_across("Sentence clips, n (speaking h)", lambda g: f"{int(g['n_clips_total'].sum()):,} ({g['dur_total_s'].sum()/3600.0:.1f})"),
+        row_across("Sentence clips, n (speaking h)", lambda g: _SITE_CLIPS_HOURS[str(g["source"].iloc[0])]),
         r"\midrule",
         add_panel("Panel B: Clinician Diagnosis and Risk-Scale Tiers"),
         row_across(

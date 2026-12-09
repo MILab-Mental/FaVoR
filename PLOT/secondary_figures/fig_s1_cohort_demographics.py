@@ -126,7 +126,7 @@ def _plot_age_raincloud(ax, df: pd.DataFrame) -> None:
 
     clean_axes(ax, grid_axis="y")
     ax.set_xticks(np.arange(len(SOURCE_ORDER)))
-    ax.set_xticklabels([SOURCE_SHORT[s] for s in SOURCE_ORDER])
+    ax.set_xticklabels([SOURCE_SHORT[s] for s in SOURCE_ORDER], rotation=22, ha="right", fontsize=FS["annot"])
     ax.set_ylabel("Age (years)", fontsize=FS["label"])
     ax.set_ylim(9, 86)
     p_txt = "P < 0.001" if kw_p < 0.001 else f"P = {kw_p:.3f}"
@@ -144,8 +144,10 @@ def _plot_bmi_by_source(ax, df: pd.DataFrame) -> None:
     ax.axhspan(18.5, 24.0, color=UNI["sage_tint"], alpha=0.80, zorder=0)
     ax.axhline(24.0, color=UNI["peach_deep"], linestyle=(0, (3, 2)), linewidth=0.7, zorder=2)
     ax.axhline(28.0, color=UNI["coral_deep"], linestyle=(0, (3, 2)), linewidth=0.7, zorder=2)
-    ax.text(len(valid_sources) - 0.42, 24.4, "Overwt 24", ha="right", va="bottom", fontsize=FS["annot"], color=UNI["peach_deep"])
-    ax.text(len(valid_sources) - 0.42, 28.4, "Obese 28", ha="right", va="bottom", fontsize=FS["annot"], color=UNI["coral_deep"])
+    ax.text(len(valid_sources) - 0.42, 24.3, "Overweight 24", ha="right", va="bottom", fontsize=FS["annot"] - 0.3,
+            color=UNI["peach_deep"], bbox={"boxstyle": "square,pad=0.08", "fc": "white", "ec": "none", "alpha": 0.78}, zorder=4)
+    ax.text(len(valid_sources) - 0.42, 28.3, "Obese 28", ha="right", va="bottom", fontsize=FS["annot"] - 0.3,
+            color=UNI["coral_deep"], bbox={"boxstyle": "square,pad=0.08", "fc": "white", "ec": "none", "alpha": 0.78}, zorder=4)
 
     for i, (src, vals) in enumerate(zip(valid_sources, groups)):
         fill, deep = SOURCE_COLORS[src], SOURCE_DEEP[src]
@@ -164,7 +166,7 @@ def _plot_bmi_by_source(ax, df: pd.DataFrame) -> None:
 
     clean_axes(ax, grid_axis="y")
     ax.set_xticks(np.arange(len(valid_sources)))
-    ax.set_xticklabels([SOURCE_SHORT[s] for s in valid_sources])
+    ax.set_xticklabels([SOURCE_SHORT[s] for s in valid_sources], rotation=22, ha="right", fontsize=FS["annot"])
     ax.set_ylabel("BMI (kg/m²)", fontsize=FS["label"])
     ax.set_ylim(13.5, 42.5)
     p_txt = "P < 0.001" if kw_p < 0.001 else f"P = {kw_p:.3f}"
@@ -323,7 +325,7 @@ def generate() -> Path:
     outer = gridspec.GridSpec(3, 1, figure=fig, height_ratios=[1.05, 0.92, 0.96], hspace=0.42)
 
     # Row 1: a (Enrollment), b (Age raincloud), c (BMI)
-    row1 = gridspec.GridSpecFromSubplotSpec(1, 3, subplot_spec=outer[0], width_ratios=[1.15, 1.0, 0.92], wspace=0.46)
+    row1 = gridspec.GridSpecFromSubplotSpec(1, 3, subplot_spec=outer[0], width_ratios=[1.12, 1.04, 0.92], wspace=0.58)
     _plot_enrollment_timeline(fig.add_subplot(row1[0, 0]), df)
     _plot_age_raincloud(fig.add_subplot(row1[0, 1]), df)
     _plot_bmi_by_source(fig.add_subplot(row1[0, 2]), df)
