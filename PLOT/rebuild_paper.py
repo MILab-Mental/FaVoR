@@ -70,6 +70,7 @@ def main() -> None:
 
     if not args.skip_figs:
         _run([PY, "PLOT/secondary_figures/run_all.py"], env, "5/7 Regenerate clinical supplementary figures")
+        # fig5_full.pdf is manually maintained in OUTPUT/figs/主图/ and synced as-is below.
         for script in ("fig1_full.py", "fig2_full.py", "fig3_full.py", "fig4_full.py", "supp_figs.py"):
             _run([PY, f"PLOT/main_figs/{script}"], env, f"    plot {script}")
         n_m = _sync_dir(ROOT / "OUTPUT/figs/主图", PAPER / "figs", "fig*_full.pdf")
