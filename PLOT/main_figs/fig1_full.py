@@ -105,7 +105,7 @@ def draw_panel_b_compact(cv):
 
 
 def draw_panel_c_compact(cv):
-    """Compact 2-row participant-level zero-leakage split & evaluation protocol (x: 735..1118, y: 710..992)."""
+    """Compact 2-row participant-level data split & evaluation protocol (x: 735..1118, y: 710..992)."""
     glow = [(960, 685), (1145, 1580), (650, 1580)]
     cv.px.add_patch(PathPatch(MplPath(glow + [glow[0]]), fc=C.UNI["zone_rose"], ec="none", alpha=0.62, zorder=-6))
     ax = cv.box(735, 710, 1118, 992)
@@ -113,7 +113,7 @@ def draw_panel_c_compact(cv):
     U = C.UNI
     ax.add_patch(PathPatch(MplPath([(4, 4), (W - 4, 4), (W - 4, H - 4), (4, H - 4), (4, 4)]),
                            fc="white", ec="#D8D8D8", lw=0.75, alpha=0.94, zorder=0))
-    ax.text(W / 2, 20, "Zero-Leakage Data Protocol", ha="center", va="center",
+    ax.text(W / 2, 20, "Data Partitioning & Evaluation", ha="center", va="center",
             fontsize=5.3, weight="bold", color=U["ink"], zorder=3)
 
     # Row 1 (y: 38..106): General (9), Public (Train | Test), Clinical (Train | Internal Validation | External Validation)

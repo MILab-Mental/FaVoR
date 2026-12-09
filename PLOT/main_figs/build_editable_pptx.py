@@ -196,7 +196,7 @@ def build_slide4(prs):
     add_title(sl, "Fig. 5 · FaVoR-VA (v2_p2_30k) Core Architecture — 4 Innovations")
     # Top strip: Innovation 4 (Balanced Sampling + 2-Stage Unfreeze + Anchor)
     add_card(sl, 0.35, 0.78, 12.60, 1.48, rgb("#FCFEFC"), PAL["border"], lw=0.9)
-    add_card(sl, 0.50, 0.96, 2.35, 1.12, PAL["white"], PAL["orange_ec"], "④ Balanced Sampling", "Zero-Val Leak", title_size=10.5, sub_size=8.5, title_col=PAL["orange_dk"])
+    add_card(sl, 0.50, 0.96, 2.35, 1.12, PAL["white"], PAL["orange_ec"], "④ Balanced Sampling", "Domain-Balanced", title_size=10.5, sub_size=8.5, title_col=PAL["orange_dk"])
     add_arrow(sl, 2.92, 1.40, 0.26, 0.22, PAL["orange_dk"])
     add_card(sl, 3.24, 0.96, 1.75, 1.12, PAL["blue_bg"], PAL["blue_ec"], "Phase 1", "Freeze V/A · Adapter", title_size=10.5, sub_size=8.2, title_col=PAL["blue_dk"])
     add_arrow(sl, 5.05, 1.40, 0.26, 0.22, PAL["orange_dk"])
