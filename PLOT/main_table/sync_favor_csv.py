@@ -7,7 +7,19 @@ import re
 from pathlib import Path
 
 from .metrics import compute_metrics, load_predictions
-from .specs import BASELINES_FT, FAVORS_ROOT, RESULTS_ROOT, ResolvedPred
+from .specs import BASELINES_FT, FAVORS_ROOT, MODELS, RESULTS_ROOT, TASK_BY_NAME, ResolvedPred
+
+_COMP_ALIAS = {
+    "eat_da": "EAT (Domain Adaption)",
+    "wavjepa_da": "WavJEPA (Domain Adaption)",
+    "audiomae_da": "AudioMAE Large (Domain Adaption from Scratch)",
+    "videomae_da": "VideoMAE (Domain Adaption)",
+    "maskfeat_da": "MaskFeat (Domain Adaption)",
+    "cavmae_da": "CAV-MAE Scale++ (Domain Adaption)",
+    "avsiam_da": "AVSiam Large (Domain Adaption from Scratch)",
+    "socialmae_da": "Social-MAE (Domain Adaption from Scratch)",
+    "leavjepa_da": "LeAVJEPA (Domain Adaption from Scratch)",
+}
 
 # Regression task names across all 71 tasks
 REGRESSION_TASKS = {
@@ -69,6 +81,7 @@ def _resolve_favor_row_csv(row_model: str, row_route: str, task: str) -> Path | 
             "v2_core": [FAVORS_ROOT / "p1_eval/v2_core" / task / "logs/eval_best_predict.csv"],
             "v2_leakctrl": [FAVORS_ROOT / "p1_eval/v2_leakctrl" / task / "logs/eval_best_predict.csv"],
             "v2_p2_30k": [FAVORS_ROOT / "p2_eval/v2_30k" / task / "logs/eval_best_predict.csv"],
+            "v2_p2_30k_opt": [FAVORS_ROOT / "p2_eval_opt" / task / "logs/eval_best_predict.csv"],
         }
         for p in route_map.get(row_route, []):
             if p.is_file():
@@ -87,12 +100,44 @@ def _format_cell(pred_path: Path, t_type: str) -> str:
     return f"{m['accuracy']*100:.2f}/{m['f1_macro']*100:.2f}/{m['auc_ovr_macro']:.4f}"
 
 
+def _rank_key(cell: str, t_type: str) -> float | None:
+    parts = re.sub(r"\*", "", cell.strip()).split("/")
+    if len(parts) != 3 or cell.strip() == "-/-/-":
+        return None
+    try:
+        return -float(parts[0]) if t_type == "regression" else float(parts[1])
+    except ValueError:
+        return None
+
+
+def _rebold_columns(rows: list[list[str]], start_col: int) -> None:
+    header = rows[0]
+    for c_idx in range(start_col, len(header)):
+        t_type = _task_type(header[c_idx].strip())
+        best_score = None
+        for r_idx in range(1, len(rows)):
+            cell = re.sub(r"\*", "", rows[r_idx][c_idx].strip())
+            rows[r_idx][c_idx] = cell
+            sc = _rank_key(cell, t_type)
+            if sc is not None and (best_score is None or sc > best_score):
+                best_score = sc
+        if best_score is not None:
+            for r_idx in range(1, len(rows)):
+                sc = _rank_key(rows[r_idx][c_idx], t_type)
+                if sc is not None and abs(sc - best_score) < 1e-9:
+                    rows[r_idx][c_idx] = f"**{rows[r_idx][c_idx]}**"
+
+
 def sync_favor_csv() -> int:
     fav_csv = RESULTS_ROOT / "FAVOR结果.csv"
     with fav_csv.open(encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.reader(handle))
     header = rows[0]
     changed = 0
+
+    # Ensure v2_p2_30k_opt row exists
+    if not any(len(r) >= 2 and r[1].strip() == "v2_p2_30k_opt" for r in rows[1:]):
+        rows.append(["FaVoR（VA）", "v2_p2_30k_opt"] + ["-/-/-"] * (len(header) - 2))
 
     # 1. Refresh every cell whose eval_best_predict.csv exists in OUTPUT/favors
     for r_idx in range(1, len(rows)):
@@ -112,34 +157,51 @@ def sync_favor_csv() -> int:
                 changed += 1
             row[c_idx] = new_val
 
-    # 2. Re-apply **bold** on the best primary metric (3rd slot) per column
-    for c_idx in range(2, len(header)):
-        best_score = None
-        for r_idx in range(1, len(rows)):
-            cell = re.sub(r"\*", "", rows[r_idx][c_idx].strip())
-            rows[r_idx][c_idx] = cell
-            parts = cell.split("/")
-            if len(parts) == 3 and cell != "-/-/-":
-                try:
-                    sc = float(parts[2])
-                    if best_score is None or sc > best_score:
-                        best_score = sc
-                except ValueError:
-                    pass
-        if best_score is not None:
-            for r_idx in range(1, len(rows)):
-                cell = rows[r_idx][c_idx]
-                parts = cell.split("/")
-                if len(parts) == 3 and cell != "-/-/-":
-                    try:
-                        if abs(float(parts[2]) - best_score) < 1e-9:
-                            rows[r_idx][c_idx] = f"**{cell}**"
-                    except ValueError:
-                        pass
+    # 2. Re-apply **bold** on best per-column cell (max F1 for cls/ml, min MAE for reg)
+    _rebold_columns(rows, start_col=2)
 
     with fav_csv.open("w", encoding="utf-8-sig", newline="") as handle:
         csv.writer(handle).writerows(rows)
     print(f"[SYNC FAVOR] updated {changed} cell values in {fav_csv}")
+    return changed
+
+
+def sync_comparison_csv(all_results: dict) -> int:
+    """Sync all 28 core tasks in 对比模型结果.csv directly from results_bootstrap.json."""
+    comp_csv = RESULTS_ROOT / "对比模型结果.csv"
+    with comp_csv.open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.reader(handle))
+    header = [h.strip() for h in rows[0]]
+    col_idx = {name: i for i, name in enumerate(header)}
+    row_by_name = {r[0].strip(): r for r in rows[1:] if r}
+    changed = 0
+
+    for model in MODELS:
+        csv_name = _COMP_ALIAS.get(model.key, model.display)
+        row = row_by_name.get(csv_name)
+        if row is None:
+            continue
+        for tname, tres in all_results.items():
+            if tname not in col_idx or model.key not in tres:
+                continue
+            task = TASK_BY_NAME[tname]
+            md = tres[model.key]["metrics"]
+            if task.task_type == "regression":
+                val = f"{md['mae']['point']:.4f}/{md['rmse']['point']:.4f}/{md['r2']['point']:.4f}"
+            elif task.task_type == "multilabel":
+                old_first = re.sub(r"\*", "", row[col_idx[tname]].strip()).split("/")[0]
+                val = f"{old_first}/{md['f1_macro']['point']*100:.2f}/{md['auc_ovr_macro']['point']:.4f}"
+            else:
+                val = f"{md['accuracy']['point']*100:.2f}/{md['f1_macro']['point']*100:.2f}/{md['auc_ovr_macro']['point']:.4f}"
+            old_clean = re.sub(r"\*", "", row[col_idx[tname]].strip())
+            if val != old_clean:
+                changed += 1
+            row[col_idx[tname]] = val
+
+    _rebold_columns(rows, start_col=1)
+    with comp_csv.open("w", encoding="utf-8-sig", newline="") as handle:
+        csv.writer(handle).writerows(rows)
+    print(f"[SYNC COMP] updated {changed} cell values in {comp_csv}")
     return changed
 
 

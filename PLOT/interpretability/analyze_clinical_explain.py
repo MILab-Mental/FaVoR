@@ -239,8 +239,17 @@ def _match_scale(session_id: str, by_stem: dict[str, dict], by_numid: dict[str, 
 
 
 def load_eval_probs(task: str) -> dict[str, float]:
-    """Load held-out FaVoR (VA) v2_p2_30k risk probability per (source/stem)."""
+    """Load held-out FaVoR (VA) risk probability per (source/stem) from active route."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from PLOT.main_table.specs import MODEL_BY_KEY, TASK_BY_NAME, resolve_prediction
+
     p = EVAL_DIR / task / "logs" / "eval_best_predict.csv"
+    t_spec = TASK_BY_NAME.get(task)
+    if t_spec is not None:
+        res = resolve_prediction(MODEL_BY_KEY["favor_va"], t_spec)
+        if res is not None and res.csv_path.exists():
+            p = res.csv_path
     if not p.exists():
         return {}
     out = {}

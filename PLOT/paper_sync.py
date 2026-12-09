@@ -1,0 +1,555 @@
+#!/usr/bin/env python3
+"""Auto-generate Table 2, concise LaTeX numeric macros (numbers.tex), and a diff audit.
+
+Single source of truth:
+  - OUTPUT/figs/主表/results_bootstrap.json  (35x28 point estimates, 95% CIs, paired P values)
+  - PLOT/secondary_figures/clinical_data.py  (participant-level subgroup, calibration, utility)
+  - OUTPUT/interpretability/analysis_summary.json  (probability correlations & cross-passage ICC)
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from PLOT.main_table.specs import MODELS, TASK_BY_NAME, TASKS
+from PLOT.secondary_figures.clinical_data import (
+    CLINICAL_TASKS_13,
+    calibration_summary,
+    cluster_bootstrap_metrics,
+    load_task_predictions,
+    operating_point_metrics,
+    participant_aggregate,
+)
+from utils.finetune_catalog import read_tasks
+
+BOOT_JSON = ROOT / "OUTPUT/figs/主表/results_bootstrap.json"
+INTERP_JSON = ROOT / "OUTPUT/interpretability/analysis_summary.json"
+PAPER_DIR = ROOT / "OUTPUT/paper"
+TABLE2_TEX = PAPER_DIR / "tables/main_tables/table2_benchmark_summary.tex"
+NUMBERS_TEX = PAPER_DIR / "sections/numbers.tex"
+AUDIT_MD = ROOT / "ai_cache/paper_sync_diff.md"
+
+CLIN13 = [t.name for t in TASKS[:13]]
+EMO7 = [t.name for t in TASKS[13:20]]
+PUB15 = [t.name for t in TASKS[13:]]
+REG6 = [t.name for t in TASKS[21:27]]  # 6 affective regressions (excl. AVEC2014-PHQ)
+
+BASE_SHORT = {
+    "cavmae": "CAV-MAE S++",
+    "cavmae_da": "CAV-MAE (DA)",
+    "avsiam_da": "AVSiam-L (DA-S)",
+    "audiomae_da": "AudioMAE-L (DA-S)",
+    "leavjepa_da": "LeAVJEPA (DA-S)",
+    "socialmae_da": "Social-MAE (DA-S)",
+    "eat_da": "EAT (DA)",
+    "wavjepa_da": "WavJEPA (DA)",
+    "videomae_da": "VideoMAE (DA)",
+    "maskfeat_da": "MaskFeat (DA)",
+}
+
+TABLE2_ROWS: list[tuple[str, str, str, str, float, int]] = [
+    # (task_id, display_label, metric_key, metric_col, scale, decimals)
+    ("RESULT-total", "Clinician-assessed overall disorder", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("RESULT-Depression", "Clinician-assessed depression", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("RESULT-Anxiety", "Clinician-assessed anxiety", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("MINI", "MINI suicidality (3-class)", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("SCL-Overall", "SCL-90 global distress", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("DSM-SuicidalIdeation", "DSM-5 suicidal ideation", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("DSM-SleepProblems", "DSM-5 sleep problems", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("DSMxSCL-Depression", r"DSM-5 $\times$ SCL-90 depression", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("DSMxSCL-Anxiety", r"DSM-5 $\times$ SCL-90 anxiety", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("DSMxSCL-SomaticSymptoms", r"DSM-5 $\times$ SCL-90 somatic", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("DSMxSCL-ObsessiveCompulsive", r"DSM-5 $\times$ SCL-90 OCD", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("DSMxSCL-AngerHostility", r"DSM-5 $\times$ SCL-90 anger/hostility", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("DSMxSCL-PersonalityInterpersonal", r"DSM-5 $\times$ SCL-90 interpersonal", "auc_ovr_macro", "AUROC", 1.0, 3),
+    ("RAVDESS-emotion", "RAVDESS Emotion (8-class)", "accuracy", r"ACC (\%)", 100.0, 2),
+    ("CREMA-D-emotion", "CREMA-D Emotion (6-class)", "accuracy", r"ACC (\%)", 100.0, 2),
+    ("MER2023-emotion", "MER2023 Emotion (6-class)", "accuracy", r"ACC (\%)", 100.0, 2),
+    ("MER242526-emotion", "MER242526 Emotion (6-class)", "accuracy", r"ACC (\%)", 100.0, 2),
+    ("EmotionTalk-emotion", "EmotionTalk Emotion (7-class)", "accuracy", r"ACC (\%)", 100.0, 2),
+    ("IEMOCAP-emotion", "IEMOCAP Emotion (4-class)", "accuracy", r"ACC (\%)", 100.0, 2),
+    ("RAVDESS-intensity", "RAVDESS Intensity (2-class)", "accuracy", r"ACC (\%)", 100.0, 2),
+    ("MER242526-26openset", "MER242526 Open-Set (23-label)", "f1_macro", r"F1 (\%)", 100.0, 2),
+    ("CREMA-D-intensity", "CREMA-D Intensity", "mae", r"MAE$\downarrow$", 1.0, 2),
+    ("MER2023-pos-intensity", "MER2023 Valence Intensity", "mae", r"MAE$\downarrow$", 1.0, 2),
+    ("MER242526-pos-intensity", "MER242526 Valence Intensity", "mae", r"MAE$\downarrow$", 1.0, 2),
+    ("IEMOCAP-valence", "IEMOCAP Valence", "mae", r"MAE$\downarrow$", 1.0, 2),
+    ("IEMOCAP-activation", "IEMOCAP Activation", "mae", r"MAE$\downarrow$", 1.0, 2),
+    ("IEMOCAP-dominance", "IEMOCAP Dominance", "mae", r"MAE$\downarrow$", 1.0, 2),
+    ("AVEC2014-PHQ", "AVEC2014-PHQ (Depression)", "mae", r"MAE$\downarrow$", 1.0, 2),
+]
+
+
+def _pt(boot: dict, task: str, model: str, metric: str, scale: float = 1.0) -> float:
+    return float(boot[task][model]["metrics"][metric]["point"]) * scale
+
+
+def _ci(boot: dict, task: str, model: str, metric: str, scale: float = 1.0, dec: int = 3) -> str:
+    md = boot[task][model]["metrics"][metric]
+    return f"{md['ci_lo']*scale:.{dec}f}--{md['ci_hi']*scale:.{dec}f}"
+
+
+def _pval(boot: dict, task: str, model: str, metric: str) -> float:
+    return float(boot[task][model]["metrics"][metric]["p_value"])
+
+
+def _fmt_p(p: float) -> str:
+    if math.isnan(p):
+        return "---"
+    if p < 0.001:
+        return r"$<0.001$"
+    if p < 0.01:
+        return f"${p:.3f}$"
+    if p < 0.05:
+        return f"${p:.3f}$"
+    return f"${p:.2f}$"
+
+
+def _fmt_p_text(p: float) -> str:
+    if p < 0.001:
+        return r"<0.001"
+    if p < 0.05:
+        return f"={p:.3f}"
+    return f"={p:.2f}"
+
+
+def _best_baseline(boot: dict, task: str, metric: str, higher: bool) -> tuple[str, str]:
+    cands = []
+    for m in MODELS:
+        if m.is_ours or m.key not in boot[task]:
+            continue
+        v = boot[task][m.key]["metrics"][metric]["point"]
+        cands.append((v if higher else -v, m.key, BASE_SHORT.get(m.key, m.display)))
+    cands.sort(reverse=True)
+    return cands[0][1], cands[0][2]
+
+
+def _train_counts() -> dict[str, int]:
+    from datasets.common.instances import sentence_identity
+
+    catalog = {r["task_id"]: r for r in read_tasks(ROOT)}
+    by_csv: dict[Path, list[str]] = {}
+    for t in TASKS:
+        p = ROOT / catalog[t.name]["csv_path"]
+        by_csv.setdefault(p, []).append(t.name)
+    out: dict[str, int] = {}
+    for csv_path, tnames in by_csv.items():
+        df = pd.read_csv(csv_path, encoding="utf-8-sig")
+        is_lv = csv_path.stem.endswith("_LV")
+        pcol = "video_path" if "video_path" in df.columns else "audio_path"
+        for t in tnames:
+            col = f"{catalog[t]['label_column']}_split"
+            if is_lv:
+                sub = df.loc[df[col] == 0, pcol].dropna()
+                out[t] = len({sentence_identity(str(x))[0] for x in sub})
+            else:
+                out[t] = int((df[col] == 0).sum())
+    return out
+
+
+def _composite6(boot: dict, model: str) -> float:
+    parts = [
+        np.mean([_pt(boot, t, model, "accuracy", 100) for t in CLIN13]),
+        np.mean([_pt(boot, t, model, "f1_macro", 100) for t in CLIN13]),
+        np.mean([_pt(boot, t, model, "auc_ovr_macro", 100) for t in CLIN13]),
+        np.mean([_pt(boot, t, model, "accuracy", 100) for t in EMO7]),
+        np.mean([_pt(boot, t, model, "f1_macro", 100) for t in EMO7]),
+        np.mean([_pt(boot, t, model, "auc_ovr_macro", 100) for t in EMO7]),
+    ]
+    return float(np.mean(parts))
+
+
+def render_table2(boot: dict, n_train: dict[str, int]) -> list[str]:
+    """Render Table 2 directly from results_bootstrap.json and return qualitative flags."""
+    flags: list[str] = []
+    lines = [
+        r"\begin{table*}[tbp]",
+        r"\centering",
+        r"\caption{\textbf{Benchmark performance of \modelname{} across all \nCoreTasks{} core tasks (\nClinicalTasks{} clinical mental health tasks and \nPublicTasks{} public affective and mental health benchmarks).} Performance is evaluated among scorable recordings with available reference standards using 1,000-replicate bootstrap 95\% confidence intervals and two-sided paired bootstrap tests comparing \favorVA{} against the strongest baseline among \nBaselines{} competing models (complete \nModels{}-model results appear in Supplementary Section~\ref{sec:supp-full-results}). Columns $n_{\text{train}}$ and $n_{\text{eval}}$ report training and test sample counts (reading sessions for internal clinical tasks in Panel~A; utterance clips for public benchmarks in Panel~B); participant-level reference-standard coverage and scorability are summarized in Table~\ref{tab:main_cohort} and Supplementary Table~\ref{tab:supp_clinical_demographics_split}. The higher score between \favorVA{} and the strongest baseline is shown in \textbf{bold}.}",
+        r"\label{tab:main_results_summary}",
+        r"\renewcommand{\arraystretch}{1.06}",
+        r"\resizebox{\textwidth}{!}{%",
+        r"\begin{tabular}{@{}llrrlll l@{\hspace{0.6em}}r r@{}}",
+        r"\toprule",
+        r"\textbf{Task} & \textbf{Metric} & \textbf{$n_{\text{train}}$} & \textbf{$n_{\text{eval}}$} & \textbf{\favorVA{} (95\% CI)} & \textbf{\favorV{}} & \textbf{\favorA{}} & \multicolumn{2}{c}{\textbf{Strongest Baseline (95\% CI)}} & \textbf{$P$ value} \\",
+        r"\midrule",
+        r"\multicolumn{10}{@{}l}{\textit{\textbf{Panel A: Internal Clinical Mental Health Screening (13 Core Tasks; Overall Eligible Scorability: \todo{Scorable \%})}}} \\",
+    ]
+    gaps = {4, 7, 20, 21}
+    for idx, (tid, label, mkey, mcol, scale, dec) in enumerate(TABLE2_ROWS):
+        if idx == 13:
+            lines.append(r"\midrule")
+            lines.append(r"\multicolumn{10}{@{}l}{\textit{\textbf{Panel B: Public Affective \& Mental Health Benchmarks (15 Core Tasks: Classification, Open-Set, and Regression)}}} \\")
+        elif idx in gaps:
+            lines.append(r"\addlinespace[2pt]")
+
+        higher = mkey != "mae"
+        bkey, bname = _best_baseline(boot, tid, mkey, higher)
+        va_v = _pt(boot, tid, "favor_va", mkey, scale)
+        v_v = _pt(boot, tid, "favor_v", mkey, scale)
+        a_v = _pt(boot, tid, "favor_a", mkey, scale)
+        b_v = _pt(boot, tid, bkey, mkey, scale)
+        va_str = f"{va_v:.{dec}f} ({_ci(boot, tid, 'favor_va', mkey, scale, dec)})"
+        b_str = f"{b_v:.{dec}f} ({_ci(boot, tid, bkey, mkey, scale, dec)})"
+
+        va_wins = (va_v >= b_v) if higher else (va_v <= b_v)
+        if va_wins:
+            va_str = rf"\textbf{{{va_str}}}"
+        else:
+            b_str = rf"\textbf{{{b_str}}}"
+
+        p = _pval(boot, tid, bkey, mkey)
+        n_ev = int(boot[tid]["favor_va"]["n_samples"])
+        lines.append(
+            f"{label} & {mcol} & {n_train[tid]:,} & {n_ev:,} & {va_str} & {v_v:.{dec}f} & {a_v:.{dec}f} & {bname} & {b_str} & {_fmt_p(p)} \\\\"
+        )
+        flags.append(f"{tid:32s} | VA={va_v:.{dec}f} vs {bname:18s}={b_v:.{dec}f} | win={va_wins} | P={p:.4f}")
+
+    lines.extend([
+        r"\midrule",
+        r"\multicolumn{10}{@{}l}{\textit{\textbf{Panel C: External Multi-Center Clinical Validation (Pending Locked-Model Evaluation)}}} \\",
+        r"External Center 1 (Clinical) & AUROC & --- & \todo{$n$} & \todo{External TBD} & \todo{TBD} & \todo{TBD} & \todo{Best Baseline} & \todo{TBD} & \todo{$P$} \\",
+        r"\bottomrule",
+        r"\end{tabular}%",
+        r"}",
+        r"\end{table*}",
+    ])
+    TABLE2_TEX.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return flags
+
+
+def _clinical_subgroup_and_utility(n_boot: int = 1000) -> dict[str, str]:
+    """Compute exact participant-level subgroup, calibration, utility & error-profile macros."""
+    m: dict[str, str] = {}
+    sess_aucs, pt_aucs, p21_shifts, yr_shifts = [], [], [], []
+    auprcs, briers, eces, se90s, ppv90s, sp90s, npv90s = [], [], [], [], [], [], []
+    per_task_pt, per_task_util, per_task_clin, per_task_op = {}, {}, {}, {}
+
+    for idx, (task, _) in enumerate(CLINICAL_TASKS_13):
+        pred = load_task_predictions(task, "favor_va")
+        sm = cluster_bootstrap_metrics(pred, n_boot=n_boot, seed=200 + idx, participant_level=False)
+        pm = cluster_bootstrap_metrics(pred, n_boot=n_boot, seed=300 + idx, participant_level=True)
+        sess_aucs.append(sm["auroc"])
+        pt_aucs.append(pm["auroc"])
+        per_task_pt[task] = pm
+
+        # P2 - P1 and 2025 - 2024 shifts (matching Fig S4c/d)
+        p1 = cluster_bootstrap_metrics(pred[pred["passage"] == 1], n_boot=200, seed=400 + idx, participant_level=True)
+        p2 = cluster_bootstrap_metrics(pred[pred["passage"] == 2], n_boot=200, seed=450 + idx, participant_level=True)
+        if np.isfinite(p1["auroc"]) and np.isfinite(p2["auroc"]):
+            p21_shifts.append(p2["auroc"] - p1["auroc"])
+        y24 = cluster_bootstrap_metrics(pred[pred["enroll_date"].dt.year == 2024], n_boot=200, seed=500 + idx, participant_level=True)
+        y25 = cluster_bootstrap_metrics(pred[pred["enroll_date"].dt.year == 2025], n_boot=200, seed=550 + idx, participant_level=True)
+        if np.isfinite(y24["auroc"]) and np.isfinite(y25["auroc"]):
+            yr_shifts.append(y25["auroc"] - y24["auroc"])
+
+        # Calibration & operating points (matching Table S5 exactly)
+        agg = participant_aggregate(pred)
+        y, p = agg["y_true"].to_numpy(dtype=int), agg["y_prob"].to_numpy(dtype=float)
+        cal = calibration_summary(y, p, n_bins=6, strategy="quantile")
+        op_in = operating_point_metrics(y, p, target_spec=0.90)
+        op_out = operating_point_metrics(y, p, target_sens=0.90)
+        auprcs.append(pm["auprc"])
+        briers.append(cal["brier"])
+        eces.append(cal["ece"])
+        se90s.append(op_in["sensitivity"])
+        ppv90s.append(op_in["ppv"])
+        sp90s.append(op_out["specificity"])
+        npv90s.append(op_out["npv"])
+        per_task_util[task] = (pm, cal, op_in, op_out)
+
+        # Within-site scopes
+        c_only = pred[pred["source"].isin(["Outpatient", "Suicide-Risk", "Detoxification", "Rehabilitation"])]
+        o_only = pred[pred["source"] == "Outpatient"]
+        per_task_clin[task] = cluster_bootstrap_metrics(c_only, n_boot=n_boot, seed=600 + idx, participant_level=True)
+        per_task_op[task] = cluster_bootstrap_metrics(o_only, n_boot=n_boot, seed=700 + idx, participant_level=True)
+
+    # Exact Table S4 subgroup seeds for the 4 primary tasks
+    t4 = ["RESULT-total", "SCL-Overall", "RESULT-Depression", "DSM-SuicidalIdeation"]
+    preds4 = {t: load_task_predictions(t, "favor_va") for t in t4}
+
+    def _sub(task: str, mask_fn, seed: int) -> dict:
+        df = preds4[task]
+        return cluster_bootstrap_metrics(df[mask_fn(df)], n_boot=n_boot, seed=seed, participant_level=True)
+
+    m["ptMeanAuc"] = f"{np.mean(pt_aucs):.3f}"
+    m["sessMeanAuc"] = f"{np.mean(sess_aucs):.3f}"
+    m["ptSessDiff"] = f"{np.mean(pt_aucs) - np.mean(sess_aucs):+.3f}"
+    m["pTwoPOneDiff"] = f"{np.mean(p21_shifts):+.3f}"
+    m["yearDiff"] = f"{np.mean(yr_shifts):+.3f}"
+
+    for tag, tk, t_idx in [("ptTot", "RESULT-total", 0), ("ptScl", "SCL-Overall", 1),
+                           ("ptDep", "RESULT-Depression", 2), ("ptSui", "DSM-SuicidalIdeation", 3)]:
+        r = _sub(tk, lambda d: pd.Series(True, index=d.index), 110 + t_idx)
+        m[f"{tag}Auc"] = f"{r['auroc']:.3f}"
+        m[f"{tag}Ci"] = f"{r['auroc_lo']:.3f}--{r['auroc_hi']:.3f}"
+
+    # Key demographic / temporal subgroups (matching Table S4 seeds exactly)
+    m["femTotAuc"] = f"{_sub('RESULT-total', lambda d: d['sex'] == 'Female', 150)['auroc']:.3f}"
+    m["maleTotAuc"] = f"{_sub('RESULT-total', lambda d: d['sex'] == 'Male', 160)['auroc']:.3f}"
+    m["femSclAuc"] = f"{_sub('SCL-Overall', lambda d: d['sex'] == 'Female', 151)['auroc']:.3f}"
+    m["maleSclAuc"] = f"{_sub('SCL-Overall', lambda d: d['sex'] == 'Male', 161)['auroc']:.3f}"
+    m["urbTotAuc"] = f"{_sub('RESULT-total', lambda d: d['residence'] == 'Urban', 260)['auroc']:.3f}"
+    m["rurTotAuc"] = f"{_sub('RESULT-total', lambda d: d['residence'].isin(['Town', 'Rural']), 270)['auroc']:.3f}"
+    m["urbSclAuc"] = f"{_sub('SCL-Overall', lambda d: d['residence'] == 'Urban', 261)['auroc']:.3f}"
+    m["rurSclAuc"] = f"{_sub('SCL-Overall', lambda d: d['residence'].isin(['Town', 'Rural']), 271)['auroc']:.3f}"
+    m["yrFourTotAuc"] = f"{_sub('RESULT-total', lambda d: d['enroll_date'].dt.year == 2024, 290)['auroc']:.3f}"
+    m["yrFiveTotAuc"] = f"{_sub('RESULT-total', lambda d: d['enroll_date'].dt.year == 2025, 300)['auroc']:.3f}"
+    m["ageYoungTotAuc"] = f"{_sub('RESULT-total', lambda d: d['age_group'] == '18–25 yr', 180)['auroc']:.3f}"
+    m["ageYoungSclAuc"] = f"{_sub('SCL-Overall', lambda d: d['age_group'] == '18–25 yr', 181)['auroc']:.3f}"
+    m["ageOldTotAuc"] = f"{_sub('RESULT-total', lambda d: d['age_group'] == '>40 yr', 200)['auroc']:.3f}"
+    m["ageOldSclAuc"] = f"{_sub('SCL-Overall', lambda d: d['age_group'] == '>40 yr', 201)['auroc']:.3f}"
+    m["eduHighTotAuc"] = f"{_sub('RESULT-total', lambda d: d['education'] == 'Bachelor or above', 240)['auroc']:.3f}"
+    m["eduHighSclAuc"] = f"{_sub('SCL-Overall', lambda d: d['education'] == 'Bachelor or above', 241)['auroc']:.3f}"
+    m["eduLowTotAuc"] = f"{_sub('RESULT-total', lambda d: d['education'] == 'Middle school or below', 220)['auroc']:.3f}"
+    m["eduLowSclAuc"] = f"{_sub('SCL-Overall', lambda d: d['education'] == 'Middle school or below', 221)['auroc']:.3f}"
+
+    # Clinical-only & within-outpatient scopes (exact Table S4 seeds for the 4 primary tasks)
+    for tag, tk, s_override in [("clinScl", "SCL-Overall", 121), ("clinDuDep", "DSMxSCL-Depression", None),
+                                ("clinDep", "RESULT-Depression", 122), ("clinSui", "DSM-SuicidalIdeation", 123),
+                                ("clinTot", "RESULT-total", 120)]:
+        r = _sub(tk, lambda d: d["source"].isin(["Outpatient", "Suicide-Risk", "Detoxification", "Rehabilitation"]), s_override) if s_override else per_task_clin[tk]
+        m[f"{tag}Auc"] = f"{r['auroc']:.3f}"
+        m[f"{tag}Ci"] = f"{r['auroc_lo']:.3f}--{r['auroc_hi']:.3f}"
+    for tag, tk, s_override in [("opDep", "RESULT-Depression", 132), ("opOcd", "DSMxSCL-ObsessiveCompulsive", None),
+                                ("opSom", "DSMxSCL-SomaticSymptoms", None), ("opSui", "DSM-SuicidalIdeation", 133),
+                                ("opScl", "SCL-Overall", 131)]:
+        r = _sub(tk, lambda d: d["source"] == "Outpatient", s_override) if s_override else per_task_op[tk]
+        m[f"{tag}Auc"] = f"{r['auroc']:.3f}"
+        m[f"{tag}Ci"] = f"{r['auroc_lo']:.3f}--{r['auroc_hi']:.3f}"
+
+    # Utility & calibration
+    m["meanAuprc"] = f"{np.mean(auprcs):.3f}"
+    m["meanBrier"] = f"{np.mean(briers):.3f}"
+    m["meanEce"] = f"{np.mean(eces):.3f}"
+    m["meanRuleInSens"] = f"{np.mean(se90s)*100:.1f}"
+    m["meanRuleInPpv"] = f"{np.mean(ppv90s)*100:.1f}"
+    m["meanRuleOutSpec"] = f"{np.mean(sp90s)*100:.1f}"
+    m["meanRuleOutNpv"] = f"{np.mean(npv90s)*100:.1f}"
+    for tag, tk in [("tot", "RESULT-total"), ("scl", "SCL-Overall"), ("duDep", "DSMxSCL-Depression"), ("dep", "RESULT-Depression"), ("sui", "DSM-SuicidalIdeation")]:
+        pm, cal, op_in, op_out = per_task_util[tk]
+        m[f"{tag}Auprc"] = f"{pm['auprc']:.3f}"
+        m[f"{tag}AuprcCi"] = f"{pm['auprc_lo']:.3f}--{pm['auprc_hi']:.3f}"
+        m[f"{tag}Brier"] = f"{cal['brier']:.3f}"
+        m[f"{tag}Ece"] = f"{cal['ece']:.3f}"
+        m[f"{tag}InSens"] = f"{op_in['sensitivity']*100:.1f}"
+        m[f"{tag}InPpv"] = f"{op_in['ppv']*100:.1f}"
+        m[f"{tag}OutSpec"] = f"{op_out['specificity']*100:.1f}"
+        m[f"{tag}OutNpv"] = f"{op_out['npv']*100:.1f}"
+
+    # Error-profile medians & Mann-Whitney P values on clinician depression (matching Fig S5e)
+    agg_dep = participant_aggregate(preds4["RESULT-Depression"])
+    y_d = agg_dep["y_true"].to_numpy(dtype=int)
+    yh_d = agg_dep["y_pred"].to_numpy(dtype=int)
+    err_scl, err_dsm = {}, {}
+    for tag, mask in [("Tn", (y_d == 0) & (yh_d == 0)), ("Fp", (y_d == 0) & (yh_d == 1)),
+                      ("Fn", (y_d == 1) & (yh_d == 0)), ("Tp", (y_d == 1) & (yh_d == 1))]:
+        sub = agg_dep.loc[mask]
+        scl_v = sub["scl90_total"].dropna()
+        dsm_v = sub["dsm23_total"].dropna()
+        err_scl[tag], err_dsm[tag] = scl_v, dsm_v
+        m[f"err{tag}N"] = f"{len(scl_v)}"
+        m[f"err{tag}Scl"] = f"{int(round(scl_v.median()))}" if len(scl_v) else "---"
+        m[f"err{tag}Dsm"] = f"{int(round(dsm_v.median()))}" if len(dsm_v) else "---"
+    m["errTnFpP"] = _fmt_p_text(float(stats.mannwhitneyu(err_scl["Tn"], err_scl["Fp"], alternative="two-sided").pvalue))
+    m["errFnTpSclP"] = _fmt_p_text(float(stats.mannwhitneyu(err_scl["Fn"], err_scl["Tp"], alternative="two-sided").pvalue))
+    m["errFnTpDsmP"] = _fmt_p_text(float(stats.mannwhitneyu(err_dsm["Fn"], err_dsm["Tp"], alternative="two-sided").pvalue))
+    return m
+
+
+def _interp_macros() -> dict[str, str]:
+    """Read probability correlations and cross-passage ICC from analysis_summary.json."""
+    if not INTERP_JSON.is_file():
+        return {}
+    s = json.loads(INTERP_JSON.read_text(encoding="utf-8"))
+    out: dict[str, str] = {}
+    corr_df = pd.read_csv(ROOT / "OUTPUT/interpretability/severity_correlations.csv")
+    prob_rows = corr_df[corr_df["kind"] == "model_prob"]
+    for tag, col in [("rhoScl", "SCL_Total"), ("rhoDsm", "DSM_Total"), ("rhoMini", "MINI_Score")]:
+        vals = prob_rows.loc[prob_rows["scale"] == col, "rho"].dropna()
+        if len(vals):
+            out[f"{tag}Max"] = f"+{vals.max():.2f}"
+            out[f"{tag}Min"] = f"+{vals.min():.2f}"
+    rel = s.get("passage_shift", {}).get("reliability", {})
+    for tag, key in [("Tot", "prob_RESULT-total"), ("Sui", "prob_DSM-SuicidalIdeation"), ("Dep", "prob_DSMxSCL-Depression")]:
+        if key in rel:
+            out[f"icc{tag}"] = f"{rel[key]['icc']:.3f}"
+            out[f"agree{tag}"] = f"{rel[key]['binary_agreement']*100:.1f}"
+    return out
+
+
+def build_macros(boot: dict) -> dict[str, str]:
+    m: dict[str, str] = {}
+
+    # 1. Cross-domain 6-dim composite
+    comps = {mod.key: _composite6(boot, mod.key) for mod in MODELS}
+    va_c = comps["favor_va"]
+    best_b_key = max((k for k in comps if not k.startswith("favor_")), key=lambda k: comps[k])
+    best_b_name = next(BASE_SHORT.get(mod.key, mod.display) for mod in MODELS if mod.key == best_b_key)
+    m["vaComp"] = f"{va_c:.2f}"
+    m["bestBaseComp"] = f"{comps[best_b_key]:.2f}"
+    m["bestBaseName"] = best_b_name
+    m["vaCompGainBest"] = f"+{va_c - comps[best_b_key]:.2f}"
+    for tag, mk in [("EtwoV", "emotion2vec"), ("Leav", "leavjepa_da"), ("Avs", "avsiam"),
+                    ("CavDa", "cavmae_da"), ("Vjepa", "vjepa2"), ("V", "favor_v"), ("A", "favor_a")]:
+        m[f"{tag[0].lower()}{tag[1:]}Comp"] = f"{comps[mk]:.2f}"
+        m[f"vaCompGain{tag}"] = f"+{va_c - comps[mk]:.2f}"
+
+    # 2. Clinical 13-task summary
+    mh_auc = float(np.mean([_pt(boot, t, "favor_va", "auc_ovr_macro") for t in CLIN13]))
+    mh_acc = float(np.mean([_pt(boot, t, "favor_va", "accuracy", 100) for t in CLIN13]))
+    mh_f1 = float(np.mean([_pt(boot, t, "favor_va", "f1_macro", 100) for t in CLIN13]))
+    mh_auc_v = float(np.mean([_pt(boot, t, "favor_v", "auc_ovr_macro") for t in CLIN13]))
+    mh_auc_a = float(np.mean([_pt(boot, t, "favor_a", "auc_ovr_macro") for t in CLIN13]))
+    mh_acc_v = float(np.mean([_pt(boot, t, "favor_v", "accuracy", 100) for t in CLIN13]))
+    mh_acc_a = float(np.mean([_pt(boot, t, "favor_a", "accuracy", 100) for t in CLIN13]))
+    m["mhAuc"] = f"{mh_auc:.3f}"
+    m["mhAcc"] = f"{mh_acc:.2f}"
+    m["mhFOne"] = f"{mh_f1:.2f}"
+    m["mhAucV"] = f"{mh_auc_v:.3f}"
+    m["mhAucA"] = f"{mh_auc_a:.3f}"
+    m["mhGainVAuc"] = f"+{(mh_auc - mh_auc_v)*100:.2f}"
+    m["mhGainAAuc"] = f"+{(mh_auc - mh_auc_a)*100:.2f}"
+    m["mhGainVAcc"] = f"+{mh_acc - mh_acc_v:.2f}"
+    m["mhGainAAcc"] = f"+{mh_acc - mh_acc_a:.2f}"
+    for tag, mk in [("Vjepa", "vjepa2"), ("EtwoV", "emotion2vec"), ("Avh", "avhubert"),
+                    ("Avs", "avsiam"), ("Leav", "leavjepa_da")]:
+        b_acc = float(np.mean([_pt(boot, t, mk, "accuracy", 100) for t in CLIN13]))
+        m[f"mhAccGain{tag}"] = f"{mh_acc - b_acc:+.2f}"
+    cav_ns = sum(1 for t in CLIN13 if _pval(boot, t, "cavmae", "auc_ovr_macro") > 0.05)
+    m["cavNsCount"] = str(cav_ns)
+
+    # Individual clinical task AUROCs & CIs
+    for tag, tk in [("tot", "RESULT-total"), ("scl", "SCL-Overall"), ("sui", "DSM-SuicidalIdeation"),
+                    ("mini", "MINI"), ("dep", "RESULT-Depression"), ("anx", "RESULT-Anxiety"),
+                    ("duDep", "DSMxSCL-Depression"), ("duOcd", "DSMxSCL-ObsessiveCompulsive"),
+                    ("duSom", "DSMxSCL-SomaticSymptoms"), ("duAng", "DSMxSCL-AngerHostility"),
+                    ("duAnx", "DSMxSCL-Anxiety"), ("duInt", "DSMxSCL-PersonalityInterpersonal"),
+                    ("slp", "DSM-SleepProblems")]:
+        m[f"{tag}Auc"] = f"{_pt(boot, tk, 'favor_va', 'auc_ovr_macro'):.3f}"
+        m[f"{tag}Ci"] = _ci(boot, tk, "favor_va", "auc_ovr_macro", 1.0, 3)
+    m["suiAcc"] = f"{_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'accuracy', 100):.2f}"
+    m["suiGainVAuc"] = f"+{(_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'auc_ovr_macro') - _pt(boot, 'DSM-SuicidalIdeation', 'favor_v', 'auc_ovr_macro'))*100:.1f}"
+    m["suiGainAAuc"] = f"+{(_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'auc_ovr_macro') - _pt(boot, 'DSM-SuicidalIdeation', 'favor_a', 'auc_ovr_macro'))*100:.1f}"
+
+    # 3. Public 15 benchmarks
+    pub_wins = 0
+    for tid, _, mkey, _, _, _ in TABLE2_ROWS[13:]:
+        higher = mkey != "mae"
+        bkey, _ = _best_baseline(boot, tid, mkey, higher)
+        va_v, b_v = _pt(boot, tid, "favor_va", mkey), _pt(boot, tid, bkey, mkey)
+        if (va_v >= b_v) if higher else (va_v <= b_v):
+            pub_wins += 1
+    m["pubWinCount"] = str(pub_wins)
+
+    emo_acc = float(np.mean([_pt(boot, t, "favor_va", "accuracy", 100) for t in EMO7]))
+    emo_auc = float(np.mean([_pt(boot, t, "favor_va", "auc_ovr_macro") for t in EMO7]))
+    m["emoAcc"] = f"{emo_acc:.2f}"
+    m["emoAuc"] = f"{emo_auc:.3f}"
+    for tag, mk in [("Avh", "avhubert"), ("EtwoV", "emotion2vec"), ("Vjepa", "vjepa2"),
+                    ("Leav", "leavjepa_da"), ("Cav", "cavmae")]:
+        ba = float(np.mean([_pt(boot, t, mk, "accuracy", 100) for t in EMO7]))
+        m[f"emoAcc{tag}"] = f"{ba:.2f}"
+        m[f"emoGain{tag}"] = f"+{emo_acc - ba:.2f}"
+
+    m["cremaAcc"] = f"{_pt(boot, 'CREMA-D-emotion', 'favor_va', 'accuracy', 100):.2f}"
+    m["ravAcc"] = f"{_pt(boot, 'RAVDESS-emotion', 'favor_va', 'accuracy', 100):.2f}"
+    m["ravGainAvh"] = f"+{_pt(boot, 'RAVDESS-emotion', 'favor_va', 'accuracy', 100) - _pt(boot, 'RAVDESS-emotion', 'avhubert', 'accuracy', 100):.2f}"
+    m["ravPAvh"] = _fmt_p_text(_pval(boot, "RAVDESS-emotion", "avhubert", "accuracy"))
+    m["ravIntAcc"] = f"{_pt(boot, 'RAVDESS-intensity', 'favor_va', 'accuracy', 100):.2f}"
+    m["merTwoThreeAcc"] = f"{_pt(boot, 'MER2023-emotion', 'favor_va', 'accuracy', 100):.2f}"
+    m["merTwoThreeGainAvh"] = f"+{_pt(boot, 'MER2023-emotion', 'favor_va', 'accuracy', 100) - _pt(boot, 'MER2023-emotion', 'avhubert', 'accuracy', 100):.2f}"
+    m["merTwoThreePAvh"] = _fmt_p_text(_pval(boot, "MER2023-emotion", "avhubert", "accuracy"))
+    m["emoTalkAcc"] = f"{_pt(boot, 'EmotionTalk-emotion', 'favor_va', 'accuracy', 100):.2f}"
+    m["openSetFOne"] = f"{_pt(boot, 'MER242526-26openset', 'favor_va', 'f1_macro', 100):.2f}"
+
+    reg_mae = float(np.mean([_pt(boot, t, "favor_va", "mae") for t in REG6]))
+    reg_vj = float(np.mean([_pt(boot, t, "vjepa2", "mae") for t in REG6]))
+    reg_avh = float(np.mean([_pt(boot, t, "avhubert", "mae") for t in REG6]))
+    m["regMae"] = f"{reg_mae:.3f}"
+    m["regMaeVjepa"] = f"{reg_vj:.3f}"
+    m["regRedVjepa"] = f"{(1 - reg_mae / reg_vj)*100:.1f}"
+    m["regMaeAvh"] = f"{reg_avh:.3f}"
+    m["regRedAvh"] = f"{(1 - reg_mae / reg_avh)*100:.1f}"
+
+    for tag, tk, bk in [("merTwoThreeMae", "MER2023-pos-intensity", "vjepa2_1"),
+                        ("merTwoFourMae", "MER242526-pos-intensity", "vjepa2"),
+                        ("iemDomMae", "IEMOCAP-dominance", "vjepa2")]:
+        m[tag] = f"{_pt(boot, tk, 'favor_va', 'mae'):.2f}"
+        m[f"{tag}Base"] = f"{_pt(boot, tk, bk, 'mae'):.2f}"
+        m[f"{tag}P"] = _fmt_p_text(_pval(boot, tk, bk, "mae"))
+
+    # Fig. 3b/c accuracy gains over V-JEPA 2
+    for tag, tk in [("gCrema", "CREMA-D-emotion"), ("gIemocap", "IEMOCAP-emotion"),
+                    ("gEmoTalk", "EmotionTalk-emotion"), ("gMerTwoThree", "MER2023-emotion"),
+                    ("gRav", "RAVDESS-emotion"), ("gTot", "RESULT-total"),
+                    ("gDep", "RESULT-Depression"), ("gAnx", "RESULT-Anxiety")]:
+        diff = _pt(boot, tk, "favor_va", "accuracy", 100) - _pt(boot, tk, "vjepa2", "accuracy", 100)
+        m[tag] = f"{diff:+.2f}"
+
+    m.update(_clinical_subgroup_and_utility())
+    m.update(_interp_macros())
+    return m
+
+
+def _read_existing_macros(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    return dict(re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{([^}]*)\}", path.read_text(encoding="utf-8")))
+
+
+def write_numbers_tex(macros: dict[str, str]) -> dict[str, tuple[str, str]]:
+    old = _read_existing_macros(NUMBERS_TEX)
+    lines = [
+        "% Auto-generated by PLOT/paper_sync.py — DO NOT EDIT BY HAND.",
+        "% All performance numbers are derived from a single source of truth.",
+        "",
+    ]
+    for k, v in macros.items():
+        lines.append(rf"\newcommand{{\{k}}}{{{v}}}")
+    NUMBERS_TEX.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {k: (old.get(k, "<new>"), v) for k, v in macros.items() if old.get(k) != v}
+
+
+def sync_all() -> None:
+    boot = json.loads(BOOT_JSON.read_text(encoding="utf-8"))
+    n_train = _train_counts()
+    t2_flags = render_table2(boot, n_train)
+    macros = build_macros(boot)
+    changed = write_numbers_tex(macros)
+
+    AUDIT_MD.parent.mkdir(parents=True, exist_ok=True)
+    report = [
+        "# Paper Sync Audit",
+        "",
+        f"- Total macros: {len(macros)} (changed: {len(changed)})",
+        f"- Table 2 written: `{TABLE2_TEX.relative_to(ROOT)}`",
+        f"- Macros written: `{NUMBERS_TEX.relative_to(ROOT)}`",
+        "",
+        "## Table 2 Head-to-Head Summary",
+        "```",
+        *t2_flags,
+        "```",
+        "",
+        "## Macro Changes",
+        "```",
+        *(f"{k:22s}: {o} -> {n}" for k, (o, n) in changed.items()),
+        "```",
+    ]
+    AUDIT_MD.write_text("\n".join(report) + "\n", encoding="utf-8")
+    print(f"[PAPER SYNC] Table 2 + {len(macros)} macros updated ({len(changed)} changed). Audit: {AUDIT_MD}")
+
+
+if __name__ == "__main__":
+    sync_all()

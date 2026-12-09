@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -174,13 +175,19 @@ _FAVOR_VA_ROUTE_DIRS: dict[str, tuple[str, ...]] = {
     "v2_core": ("p1_eval/v2_core/{task}",),
     "v2_leakctrl": ("p1_eval/v2_leakctrl/{task}",),
     "v2_p2_30k": ("p2_eval/v2_30k/{task}",),
+    "v2_p2_30k_opt": ("p2_eval_opt/{task}",),
 }
 
+# Route policy for FaVoR (VA):
+#   "best_f1_mae" (default): max F1 for cls/multilabel, min MAE for regression across all routes.
+#   "best_auc_r2":           max AUROC for cls/multilabel, max R^2 for regression.
+#   "<route_name>":          force a single unified route (e.g. "v2_p2_30k") for all 28 tasks.
+FAVOR_VA_POLICY = os.environ.get("FAVOR_VA_ROUTE", "best_f1_mae").strip()
 _FAVOR_VA_BEST_CACHE: Optional[dict[str, str]] = None
 
 
-def _parse_primary_score(cell: str, task_type: str) -> Optional[float]:
-    """Parse primary selection score (AUROC for cls/ml, R2 for reg) from a/b/c cell."""
+def _parse_selection_score(cell: str, task_type: str, policy: str = "best_f1_mae") -> Optional[float]:
+    """Parse selection score (higher is better) from an a/b/c cell."""
     cleaned = re.sub(r"\*", "", (cell or "").strip())
     if not cleaned or cleaned in ("-/-/-", "---", "N/A"):
         return None
@@ -188,15 +195,22 @@ def _parse_primary_score(cell: str, task_type: str) -> Optional[float]:
     if len(parts) < 3:
         return None
     try:
-        return float(parts[2])
+        if policy == "best_auc_r2":
+            return float(parts[2])
+        # best_f1_mae: lowest MAE (slot 0) for regression, highest Macro-F1 (slot 1) for cls/multilabel
+        return -float(parts[0]) if task_type == "regression" else float(parts[1])
     except ValueError:
         return None
 
 
 def _favor_va_best_routes() -> dict[str, str]:
-    """Select the exact winning FaVoR (VA) route per task from FAVOR结果.csv."""
+    """Select the winning FaVoR (VA) route per task from FAVOR结果.csv."""
     global _FAVOR_VA_BEST_CACHE
     if _FAVOR_VA_BEST_CACHE is not None:
+        return _FAVOR_VA_BEST_CACHE
+    policy = os.environ.get("FAVOR_VA_ROUTE", FAVOR_VA_POLICY).strip()
+    if policy in _FAVOR_VA_ROUTE_DIRS:
+        _FAVOR_VA_BEST_CACHE = {t.name: policy for t in TASKS}
         return _FAVOR_VA_BEST_CACHE
     best: dict[str, tuple[float, str]] = {}
     fav_csv = RESULTS_ROOT / "FAVOR结果.csv"
@@ -214,7 +228,7 @@ def _favor_va_best_routes() -> dict[str, str]:
                     task = TASK_BY_NAME.get(col_name.strip())
                     if task is None:
                         continue
-                    score = _parse_primary_score(cell, task.task_type)
+                    score = _parse_selection_score(cell, task.task_type, policy)
                     if score is None:
                         continue
                     prev = best.get(task.name)

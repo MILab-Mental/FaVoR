@@ -18,6 +18,7 @@ from typing import Any
 
 from .latex import render_task_table
 from .metrics import bootstrap_ci, compute_metrics, load_predictions, paired_bootstrap_test
+from .sync_favor_csv import sync_comparison_csv
 from .specs import (
     BASELINES_FT,
     METRICS_BY_TYPE,
@@ -171,6 +172,7 @@ def export_outputs(
         master_lines.append(rf"\input{{tables/main_results/{fname}}}")
 
     (out_dir / "all_tables.tex").write_text("\n".join(master_lines) + "\n", encoding="utf-8")
+    sync_comparison_csv(all_results)
     print(f"[EXPORT] wrote {json_path}, {csv_path}, and {len(task_names)} LaTeX tables in {tex_dir}")
 
 
