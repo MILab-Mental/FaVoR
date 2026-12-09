@@ -58,37 +58,59 @@ BASE_SHORT = {
     "maskfeat_da": "MaskFeat (DA)",
 }
 
-TABLE2_ROWS: list[tuple[str, str, str, str, float, int]] = [
-    # (task_id, display_label, metric_key, metric_col, scale, decimals)
-    ("RESULT-total", "Clinician-assessed overall disorder", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("RESULT-Depression", "Clinician-assessed depression", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("RESULT-Anxiety", "Clinician-assessed anxiety", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("MINI", "MINI suicidality (3-class)", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("SCL-Overall", "SCL-90 global distress", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("DSM-SuicidalIdeation", "DSM-5 suicidal ideation", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("DSM-SleepProblems", "DSM-5 sleep problems", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("DSMxSCL-Depression", r"DSM-5 $\times$ SCL-90 depression", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("DSMxSCL-Anxiety", r"DSM-5 $\times$ SCL-90 anxiety", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("DSMxSCL-SomaticSymptoms", r"DSM-5 $\times$ SCL-90 somatic", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("DSMxSCL-ObsessiveCompulsive", r"DSM-5 $\times$ SCL-90 OCD", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("DSMxSCL-AngerHostility", r"DSM-5 $\times$ SCL-90 anger/hostility", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("DSMxSCL-PersonalityInterpersonal", r"DSM-5 $\times$ SCL-90 interpersonal", "auc_ovr_macro", "AUROC", 1.0, 3),
-    ("RAVDESS-emotion", "RAVDESS Emotion (8-class)", "accuracy", r"ACC (\%)", 100.0, 2),
-    ("CREMA-D-emotion", "CREMA-D Emotion (6-class)", "accuracy", r"ACC (\%)", 100.0, 2),
-    ("MER2023-emotion", "MER2023 Emotion (6-class)", "accuracy", r"ACC (\%)", 100.0, 2),
-    ("MER242526-emotion", "MER242526 Emotion (6-class)", "accuracy", r"ACC (\%)", 100.0, 2),
-    ("EmotionTalk-emotion", "EmotionTalk Emotion (7-class)", "accuracy", r"ACC (\%)", 100.0, 2),
-    ("IEMOCAP-emotion", "IEMOCAP Emotion (4-class)", "accuracy", r"ACC (\%)", 100.0, 2),
-    ("RAVDESS-intensity", "RAVDESS Intensity (2-class)", "accuracy", r"ACC (\%)", 100.0, 2),
-    ("MER242526-26openset", "MER242526 Open-Set (23-label)", "f1_macro", r"F1 (\%)", 100.0, 2),
-    ("CREMA-D-intensity", "CREMA-D Intensity", "mae", r"MAE$\downarrow$", 1.0, 2),
-    ("MER2023-pos-intensity", "MER2023 Valence Intensity", "mae", r"MAE$\downarrow$", 1.0, 2),
-    ("MER242526-pos-intensity", "MER242526 Valence Intensity", "mae", r"MAE$\downarrow$", 1.0, 2),
-    ("IEMOCAP-valence", "IEMOCAP Valence", "mae", r"MAE$\downarrow$", 1.0, 2),
-    ("IEMOCAP-activation", "IEMOCAP Activation", "mae", r"MAE$\downarrow$", 1.0, 2),
-    ("IEMOCAP-dominance", "IEMOCAP Dominance", "mae", r"MAE$\downarrow$", 1.0, 2),
-    ("AVEC2014-PHQ", "AVEC2014-PHQ (Depression)", "mae", r"MAE$\downarrow$", 1.0, 2),
+TABLE2_TASKS: list[tuple[str, str]] = [
+    # Panel A: 13 clinical classification tasks
+    ("RESULT-total", "Clinician-assessed overall disorder"),
+    ("RESULT-Depression", "Clinician-assessed depression"),
+    ("RESULT-Anxiety", "Clinician-assessed anxiety"),
+    ("MINI", "MINI suicidality (3-class)"),
+    ("SCL-Overall", "SCL-90 global distress"),
+    ("DSM-SuicidalIdeation", "DSM-5 suicidal ideation"),
+    ("DSM-SleepProblems", "DSM-5 sleep problems"),
+    ("DSMxSCL-Depression", r"DSM-5 $\times$ SCL-90 depression"),
+    ("DSMxSCL-Anxiety", r"DSM-5 $\times$ SCL-90 anxiety"),
+    ("DSMxSCL-SomaticSymptoms", r"DSM-5 $\times$ SCL-90 somatic"),
+    ("DSMxSCL-ObsessiveCompulsive", r"DSM-5 $\times$ SCL-90 OCD"),
+    ("DSMxSCL-AngerHostility", r"DSM-5 $\times$ SCL-90 anger/hostility"),
+    ("DSMxSCL-PersonalityInterpersonal", r"DSM-5 $\times$ SCL-90 interpersonal"),
+    # Panel B1: 7 public discrete emotion classification tasks
+    ("RAVDESS-emotion", "RAVDESS Emotion (8-class)"),
+    ("CREMA-D-emotion", "CREMA-D Emotion (6-class)"),
+    ("MER2023-emotion", "MER2023 Emotion (6-class)"),
+    ("MER242526-emotion", "MER242526 Emotion (6-class)"),
+    ("EmotionTalk-emotion", "EmotionTalk Emotion (7-class)"),
+    ("IEMOCAP-emotion", "IEMOCAP Emotion (4-class)"),
+    ("RAVDESS-intensity", "RAVDESS Intensity (2-class)"),
+    # Panel B2: 1 public open-set multi-label task
+    ("MER242526-26openset", "MER242526 Open-Set (23-label)"),
+    # Panel B3: 7 public continuous regression tasks
+    ("CREMA-D-intensity", "CREMA-D Intensity"),
+    ("MER2023-pos-intensity", "MER2023 Valence Intensity"),
+    ("MER242526-pos-intensity", "MER242526 Valence Intensity"),
+    ("IEMOCAP-valence", "IEMOCAP Valence"),
+    ("IEMOCAP-activation", "IEMOCAP Activation"),
+    ("IEMOCAP-dominance", "IEMOCAP Dominance"),
+    ("AVEC2014-PHQ", "AVEC2014-PHQ (Depression)"),
 ]
+
+# 3-metric triplets per task type: (metric_key, scale, decimals, higher_is_better)
+TABLE2_TRIPLETS: dict[str, tuple[tuple[str, float, int, bool], ...]] = {
+    "classification": (
+        ("accuracy", 100.0, 2, True),
+        ("f1_macro", 100.0, 2, True),
+        ("auc_ovr_macro", 1.0, 3, True),
+    ),
+    "multilabel": (
+        ("average_precision_macro", 100.0, 2, True),
+        ("f1_macro", 100.0, 2, True),
+        ("auc_ovr_macro", 1.0, 3, True),
+    ),
+    "regression": (
+        ("mae", 1.0, 2, False),
+        ("rmse", 1.0, 2, False),
+        ("r2", 1.0, 3, True),
+    ),
+}
 
 
 def _pt(boot: dict, task: str, model: str, metric: str, scale: float = 1.0) -> float:
@@ -150,7 +172,7 @@ def _train_counts() -> dict[str, int]:
         pcol = "video_path" if "video_path" in df.columns else "audio_path"
         for t in tnames:
             col = f"{catalog[t]['label_column']}_split"
-            if is_lv:
+            if TASK_BY_NAME[t].scope == "mental":
                 sub = df.loc[df[col] == 0, pcol].dropna()
                 out[t] = len({sentence_identity(str(x))[0] for x in sub})
             else:
@@ -170,59 +192,108 @@ def _composite6(boot: dict, model: str) -> float:
     return float(np.mean(parts))
 
 
+def _sig_tex(sig: str) -> str:
+    if not sig:
+        return ""
+    if sig == "NS":
+        return r"~{\tiny (NS)}"
+    return rf"~($^{{{sig}}}$)"
+
+
+def _ci_box(boot: dict, task: str, model: str, metric: str, scale: float, dec: int) -> str:
+    md = boot[task][model]["metrics"][metric]
+    return rf"{{\tiny [{md['ci_lo']*scale:.{dec}f}, {md['ci_hi']*scale:.{dec}f}]}}"
+
+
 def render_table2(boot: dict, n_train: dict[str, int]) -> list[str]:
-    """Render Table 2 directly from results_bootstrap.json and return qualitative flags."""
+    """Render 3-metric Table 2 with 95% CIs below point estimates (Quantitative comparison style)."""
     flags: list[str] = []
     lines = [
-        r"\begin{table*}[tbp]",
+        r"\begin{table*}[p]",
         r"\centering",
-        r"\caption{\textbf{Benchmark performance of \modelname{} across all \nCoreTasks{} core tasks (\nClinicalTasks{} clinical mental health tasks and \nPublicTasks{} public affective and mental health benchmarks).} Performance is evaluated among scorable recordings with available reference standards using 1,000-replicate bootstrap 95\% confidence intervals and two-sided paired bootstrap tests comparing \favorVA{} against the strongest baseline among \nBaselines{} competing models (complete \nModels{}-model results appear in Supplementary Section~\ref{sec:supp-full-results}). Columns $n_{\text{train}}$ and $n_{\text{eval}}$ report training and test sample counts (reading sessions for internal clinical tasks in Panel~A; utterance clips for public benchmarks in Panel~B); participant-level reference-standard coverage and scorability are summarized in Table~\ref{tab:main_cohort} and Supplementary Table~\ref{tab:supp_clinical_demographics_split}. The higher score between \favorVA{} and the strongest baseline is shown in \textbf{bold}.}",
+        (
+            r"\caption{\textbf{Three-metric benchmark performance of \favorVA{} versus the strongest competing baseline across all \nCoreTasks{} core tasks (\nClinicalTasks{} clinical mental health tasks and \nPublicTasks{} public affective and mental health benchmarks).} "
+            r"For each task, the first row reports point estimates across three canonical metrics (Acc, F1, and AUROC for classification; AP, F1, and AUROC for open-set multi-label recognition; MAE, RMSE, and $R^2$ for regression) and the second row reports 95\% confidence intervals (CIs) from 1,000 bootstrap replicates. "
+            r"The strongest competing baseline among \nBaselines{} evaluated models is selected by Macro-F1 (classification and multi-label) or MAE (regression); complete \nModels{}-model tables appear in Supplementary Section~\ref{sec:supp-full-results}. "
+            r"Columns $n_{\text{tr}}/n_{\text{ev}}$ report training and evaluation counts (reading sessions for Panel~A; utterance clips for Panel~B). "
+            r"Better scores per metric between \favorVA{} and the strongest baseline are in \textbf{bold}. "
+            r"Two-sided paired bootstrap significance against \favorVA{}: $^*$ $P<0.05$, $^{**}$ $P<0.01$, $^{***}$ $P<0.001$, NS $P\ge 0.05$.}"
+        ),
         r"\label{tab:main_results_summary}",
-        r"\renewcommand{\arraystretch}{1.06}",
-        r"\resizebox{\textwidth}{!}{%",
-        r"\begin{tabular}{@{}llrrlll l@{\hspace{0.6em}}r r@{}}",
+        r"\scriptsize",
+        r"\setlength{\tabcolsep}{3.4pt}",
+        r"\renewcommand{\arraystretch}{0.95}",
+        r"\sbox0{%",
+        r"\begin{tabular}{@{}lr lll l lll@{}}",
         r"\toprule",
-        r"\textbf{Task} & \textbf{Metric} & \textbf{$n_{\text{train}}$} & \textbf{$n_{\text{eval}}$} & \textbf{\favorVA{} (95\% CI)} & \textbf{\favorV{}} & \textbf{\favorA{}} & \multicolumn{2}{c}{\textbf{Strongest Baseline (95\% CI)}} & \textbf{$P$ value} \\",
+        r" & & \multicolumn{3}{c}{\textbf{\favorVA{}}} & \multicolumn{4}{c}{\textbf{Strongest Competing Baseline}} \\",
+        r"\cmidrule(lr){3-5} \cmidrule(lr){6-9}",
+        r"\textbf{Task} & \textbf{$n_{\text{tr}}/n_{\text{ev}}$} & \textbf{Acc (\%)$\uparrow$} & \textbf{F1 (\%)$\uparrow$} & \textbf{AUROC$\uparrow$} & \textbf{Model} & \textbf{Acc (\%)$\uparrow$} & \textbf{F1 (\%)$\uparrow$} & \textbf{AUROC$\uparrow$} \\",
         r"\midrule",
-        r"\multicolumn{10}{@{}l}{\textit{\textbf{Panel A: Internal Clinical Mental Health Screening (13 Core Tasks; Overall Eligible Scorability: \todo{Scorable \%})}}} \\",
+        r"\multicolumn{9}{@{}l}{\textit{\textbf{Panel A: Internal Clinical Mental Health Screening (13 Core Tasks; Overall Eligible Scorability: \todo{Scorable \%})}}} \\",
     ]
-    gaps = {4, 7, 20, 21}
-    for idx, (tid, label, mkey, mcol, scale, dec) in enumerate(TABLE2_ROWS):
+
+    gaps = {4, 7}
+    for idx, (tid, label) in enumerate(TABLE2_TASKS):
         if idx == 13:
             lines.append(r"\midrule")
-            lines.append(r"\multicolumn{10}{@{}l}{\textit{\textbf{Panel B: Public Affective \& Mental Health Benchmarks (15 Core Tasks: Classification, Open-Set, and Regression)}}} \\")
+            lines.append(r"\multicolumn{9}{@{}l}{\textit{\textbf{Panel B: Public Affective \& Mental Health Benchmarks (15 Core Tasks)}}} \\")
+        elif idx == 20:
+            lines.append(r"\cmidrule(lr){1-9}")
+            lines.append(r"\textit{Open-Set Multi-Label} & & \textbf{AP (\%)$\uparrow$} & \textbf{F1 (\%)$\uparrow$} & \textbf{AUROC$\uparrow$} & \textbf{Model} & \textbf{AP (\%)$\uparrow$} & \textbf{F1 (\%)$\uparrow$} & \textbf{AUROC$\uparrow$} \\")
+        elif idx == 21:
+            lines.append(r"\cmidrule(lr){1-9}")
+            lines.append(r"\textit{Continuous Regression} & & \textbf{MAE$\downarrow$} & \textbf{RMSE$\downarrow$} & \textbf{$R^2\uparrow$} & \textbf{Model} & \textbf{MAE$\downarrow$} & \textbf{RMSE$\downarrow$} & \textbf{$R^2\uparrow$} \\")
         elif idx in gaps:
             lines.append(r"\addlinespace[2pt]")
 
-        higher = mkey != "mae"
-        bkey, bname = _best_baseline(boot, tid, mkey, higher)
-        va_v = _pt(boot, tid, "favor_va", mkey, scale)
-        v_v = _pt(boot, tid, "favor_v", mkey, scale)
-        a_v = _pt(boot, tid, "favor_a", mkey, scale)
-        b_v = _pt(boot, tid, bkey, mkey, scale)
-        va_str = f"{va_v:.{dec}f} ({_ci(boot, tid, 'favor_va', mkey, scale, dec)})"
-        b_str = f"{b_v:.{dec}f} ({_ci(boot, tid, bkey, mkey, scale, dec)})"
-
-        va_wins = (va_v >= b_v) if higher else (va_v <= b_v)
-        if va_wins:
-            va_str = rf"\textbf{{{va_str}}}"
-        else:
-            b_str = rf"\textbf{{{b_str}}}"
-
-        p = _pval(boot, tid, bkey, mkey)
+        ttype = TASK_BY_NAME[tid].task_type
+        triplet = TABLE2_TRIPLETS[ttype]
+        sel_metric, sel_higher = ("mae", False) if ttype == "regression" else ("f1_macro", True)
+        bkey, bname = _best_baseline(boot, tid, sel_metric, sel_higher)
         n_ev = int(boot[tid]["favor_va"]["n_samples"])
+
+        va_pts, va_cis, bs_pts, bs_cis = [], [], [], []
+        for mkey, scale, dec, higher in triplet:
+            va_v = _pt(boot, tid, "favor_va", mkey, scale)
+            bs_v = _pt(boot, tid, bkey, mkey, scale)
+            va_s = f"{va_v:.{dec}f}"
+            bs_s = f"{bs_v:.{dec}f}"
+            va_better = (va_v >= bs_v) if higher else (va_v <= bs_v)
+            if va_better:
+                va_s = rf"\textbf{{{va_s}}}"
+            else:
+                bs_s = rf"\textbf{{{bs_s}}}"
+            sig = boot[tid][bkey]["metrics"][mkey].get("sig", "")
+            va_pts.append(va_s)
+            va_cis.append(_ci_box(boot, tid, "favor_va", mkey, scale, dec))
+            bs_pts.append(bs_s + _sig_tex(sig))
+            bs_cis.append(_ci_box(boot, tid, bkey, mkey, scale, dec))
+
         lines.append(
-            f"{label} & {mcol} & {n_train[tid]:,} & {n_ev:,} & {va_str} & {v_v:.{dec}f} & {a_v:.{dec}f} & {bname} & {b_str} & {_fmt_p(p)} \\\\"
+            f"{label} & {n_train[tid]:,}/{n_ev:,} & {' & '.join(va_pts)} & {bname} & {' & '.join(bs_pts)} \\\\[-1.0pt]"
         )
-        flags.append(f"{tid:32s} | VA={va_v:.{dec}f} vs {bname:18s}={b_v:.{dec}f} | win={va_wins} | P={p:.4f}")
+        lines.append(
+            rf"{{\tiny 95\% CI}} & & {' & '.join(va_cis)} & & {' & '.join(bs_cis)} \\"
+        )
+        # Log summary line on primary selection metric
+        p_sel = _pval(boot, tid, bkey, sel_metric)
+        s_scale = 1.0 if sel_metric == "mae" else 100.0
+        va_sel = _pt(boot, tid, "favor_va", sel_metric, s_scale)
+        bs_sel = _pt(boot, tid, bkey, sel_metric, s_scale)
+        win = (va_sel <= bs_sel) if sel_metric == "mae" else (va_sel >= bs_sel)
+        flags.append(f"{tid:32s} | {sel_metric:8s}: VA={va_sel:.2f} vs {bname:18s}={bs_sel:.2f} | win={win} | P={p_sel:.4f}")
 
     lines.extend([
         r"\midrule",
-        r"\multicolumn{10}{@{}l}{\textit{\textbf{Panel C: External Multi-Center Clinical Validation (Pending Locked-Model Evaluation)}}} \\",
-        r"External Center 1 (Clinical) & AUROC & --- & \todo{$n$} & \todo{External TBD} & \todo{TBD} & \todo{TBD} & \todo{Best Baseline} & \todo{TBD} & \todo{$P$} \\",
+        r"\multicolumn{9}{@{}l}{\textit{\textbf{Panel C: External Multi-Center Clinical Validation (Pending Locked-Model Evaluation)}}} \\",
+        r"External Center 1 (Clinical) & ---/\todo{$n$} & \todo{TBD} & \todo{TBD} & \todo{TBD} & \todo{Best Baseline} & \todo{TBD} & \todo{TBD} & \todo{TBD} \\",
         r"\bottomrule",
         r"\end{tabular}%",
-        r"}",
+        r"}%",
+        r"\ifdim\wd0>\textwidth\sbox0{\resizebox{\textwidth}{!}{\usebox0}}\fi",
+        r"\ifdim\dimexpr\ht0+\dp0\relax>0.84\textheight\sbox0{\resizebox*{!}{0.84\textheight}{\usebox0}}\fi",
+        r"\makebox[\textwidth][c]{\usebox0}",
         r"\end{table*}",
     ])
     TABLE2_TEX.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -443,9 +514,11 @@ def build_macros(boot: dict) -> dict[str, str]:
     m["suiGainVAuc"] = f"+{(_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'auc_ovr_macro') - _pt(boot, 'DSM-SuicidalIdeation', 'favor_v', 'auc_ovr_macro'))*100:.1f}"
     m["suiGainAAuc"] = f"+{(_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'auc_ovr_macro') - _pt(boot, 'DSM-SuicidalIdeation', 'favor_a', 'auc_ovr_macro'))*100:.1f}"
 
-    # 3. Public 15 benchmarks
+    # 3. Public 15 benchmarks (ranked #1 on primary public metric: ACC for cls, F1 for openset, MAE for reg)
     pub_wins = 0
-    for tid, _, mkey, _, _, _ in TABLE2_ROWS[13:]:
+    for tid, _ in TABLE2_TASKS[13:]:
+        ttype = TASK_BY_NAME[tid].task_type
+        mkey = "mae" if ttype == "regression" else ("f1_macro" if ttype == "multilabel" else "accuracy")
         higher = mkey != "mae"
         bkey, _ = _best_baseline(boot, tid, mkey, higher)
         va_v, b_v = _pt(boot, tid, "favor_va", mkey), _pt(boot, tid, bkey, mkey)
