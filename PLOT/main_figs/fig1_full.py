@@ -193,13 +193,13 @@ def draw_panel_e_compact(cv):
 
 
 def draw_panel_f_full(cv):
-    """4-column Sankey covering 46 tasks with strict front-to-back group color continuity (y: 1650..2265)."""
+    """4-column Sankey covering the 28 core tasks with strict front-to-back group color continuity (y: 1650..2265)."""
     records = F1.benchmark_sankey_records()
     col_x = [(32, 55), (334, 349), (621, 640), (912, 938)]
     y_top, y_bot = 1650, 2265
     total = len(records)
 
-    grp_order = ["Mental Core", "AV Public", "Audio-only"]
+    grp_order = ["Clinical Core", "Affective Cls.", "Regression"]
     dom_order = ["Clinical", "Emotion", "Public mental"]
     nodes = []
     for c in range(4):
@@ -209,7 +209,7 @@ def draw_panel_f_full(cv):
             ordered = [k for k in dom_order if k in counts]
         else:
             ordered = sorted(counts.keys(), key=lambda k: (grp_order.index(dom_grp[k]), -counts[k], k))
-        gap = 2.8 if len(ordered) > 12 else (6.5 if len(ordered) > 5 else 11.0)
+        gap = 5.5 if len(ordered) > 8 else (8.0 if len(ordered) > 5 else 12.0)
         avail = (y_bot - y_top) - gap * (len(ordered) - 1)
         y = y_top
         pos = {}

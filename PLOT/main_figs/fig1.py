@@ -229,10 +229,12 @@ def draw_panel_e(cv):
 
 
 def benchmark_sankey_records():
-    """46 primary benchmark tasks (15 AV ordinary + 13 mental core + 18 audio-only) -> 4 columns."""
+    """28 core benchmark tasks (13 Clinical Core + 8 Affective Cls. + 7 Regression) -> 4 columns."""
     out = []
     for tid, meta in C.TASKS.items():
         if meta["scope"] == "mental" and meta["mental_core"] != "1":
+            continue
+        if meta["modalities"] == "a":
             continue
         ds_raw = meta["dataset"].split("_", 1)[1].rsplit("_", 1)[0]
         ds = C.PRETTY.get(ds_raw, ds_raw)
@@ -242,22 +244,22 @@ def benchmark_sankey_records():
                   "RESULT": "Clinician Outcomes"}.get(prefix, "MINI Suicidality")
             task_cat = {"DSM": "DSM screening", "SCL": "SCL-90 overall", "DSMxSCL": "DSM×SCL joint",
                         "RESULT": "Clinical outcome"}.get(prefix, "MINI diagnosis")
-            domain, group = "Clinical", "Mental Core"
+            domain, group = "Clinical", "Clinical Core"
         elif meta["dataset"].startswith("2_"):
             domain = "Emotion"
             if meta["task_type"] == "multi_label_classification":
-                task_cat = "Open-set / multi-label"
+                task_cat, group = "Open-set / multi-label", "Affective Cls."
             elif meta["task_type"] == "regression":
                 task_cat = "Valence / arousal" if "IEMOCAP" in tid else "Intensity regression"
+                group = "Regression"
             elif "intensity" in tid:
-                task_cat = "Intensity cls."
+                task_cat, group = "Intensity cls.", "Affective Cls."
             else:
-                task_cat = "Emotion classification"
-            group = "Audio-only" if meta["modalities"] == "a" else "AV Public"
+                task_cat, group = "Emotion classification", "Affective Cls."
         else:
             domain = "Public mental"
-            task_cat = "Mental reg." if meta["task_type"] == "regression" else "Mental cls."
-            group = "Audio-only" if meta["modalities"] == "a" else "AV Public"
+            task_cat = "Mental regression" if meta["task_type"] == "regression" else "Mental cls."
+            group = "Regression" if meta["task_type"] == "regression" else "Affective Cls."
         out.append((ds, task_cat, domain, group))
     return out
 

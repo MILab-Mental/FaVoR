@@ -134,8 +134,14 @@ COV_CMAP = LinearSegmentedColormap.from_list(
 # Shared domain, ring, Sankey, clinical-group, modality-Shapley & t-SNE palettes (100% from PRIMARY_4)
 DOM_COLOR = {"General": C0, "Emotion": shade(C1, 0.14), "Mental health": C3}
 RING_PALETTE = sample_grad4(8, pastel=0.20) + ["#CCCCCC"]
-SANKEY_COL = {"Mental Core": UNI["rose"], "AV Public": UNI["aqua"], "Audio-only": UNI["peach"]}
-SANKEY_NODE = {"Mental Core": tint(C3, 0.45), "AV Public": tint(C0, 0.45), "Audio-only": tint(C2, 0.45)}
+SANKEY_COL = {
+    "Mental Core": UNI["rose"], "AV Public": UNI["aqua"], "Audio-only": UNI["peach"],
+    "Clinical Core": UNI["rose"], "Affective Cls.": UNI["aqua"], "Regression": UNI["peach"],
+}
+SANKEY_NODE = {
+    "Mental Core": tint(C3, 0.45), "AV Public": tint(C0, 0.45), "Audio-only": tint(C2, 0.45),
+    "Clinical Core": tint(C3, 0.45), "Affective Cls.": tint(C0, 0.45), "Regression": tint(C2, 0.45),
+}
 
 _GRP_6 = sample_grad4(6, pastel=0.18)
 GRP_COLORS = {
