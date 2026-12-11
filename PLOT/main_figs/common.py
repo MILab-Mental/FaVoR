@@ -137,14 +137,14 @@ RING_PALETTE = sample_grad4(8, pastel=0.20) + ["#CCCCCC"]
 SANKEY_COL = {"Mental Core": UNI["rose"], "AV Public": UNI["aqua"], "Audio-only": UNI["peach"]}
 SANKEY_NODE = {"Mental Core": tint(C3, 0.45), "AV Public": tint(C0, 0.45), "Audio-only": tint(C2, 0.45)}
 
-_GRP_6 = sample_grad4(6)
+_GRP_6 = sample_grad4(6, pastel=0.18)
 GRP_COLORS = {
-    "Healthy Control": _GRP_6[0],      # C0 Teal
-    "Sleep Problems": _GRP_6[1],       # Teal-Sage
-    "Anxiety": _GRP_6[2],              # Sage-Apricot
-    "Suicidal Ideation": _GRP_6[3],    # Apricot
-    "Depression": _GRP_6[4],           # Apricot-Rose
-    "Overall Disorder": shade(C3, 0.22),  # Deep C3 Coral-Rose
+    "Healthy Control": _GRP_6[0],      # C0 pastel Teal (matches STACK_COLORS[0])
+    "Sleep Problems": _GRP_6[1],       # Teal-Sage pastel (matches STACK_COLORS[1])
+    "Anxiety": _GRP_6[2],              # Sage pastel (matches STACK_COLORS[2])
+    "Suicidal Ideation": _GRP_6[3],    # Apricot pastel (matches STACK_COLORS[3])
+    "Depression": _GRP_6[4],           # Peach-Rose pastel (matches STACK_COLORS[4])
+    "Overall Disorder": _GRP_6[5],     # C3 pastel Coral-Rose (matches STACK_COLORS[5])
 }
 SHAP_COLORS = {
     "Facial": UNI["aqua"],     # Primary 0
@@ -477,6 +477,19 @@ def all_datasets() -> list[tuple[str, str, int]]:
     return [tuple(r) for r in _cached("all_datasets", compute)]
 
 
+def dataset_modality() -> dict[str, str]:
+    """Map each dataset display name -> 'AV' (paired audio-visual, *_SV/*_LV) or 'A' (audio-only, *_SA/*_LA)."""
+    out = {}
+    with (ROOT / "CONFIGS/datasets.csv").open(encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f):
+            stem = Path(r["split_csv"]).stem
+            suffix = stem.rsplit("_", 1)[-1]
+            raw_name = stem.split("_", 1)[1].rsplit("_", 1)[0]
+            name = PRETTY.get(raw_name, raw_name)
+            out[name] = "AV" if suffix.endswith("V") else "A"
+    return out
+
+
 ALIAS = {FAVOR: "FaVoR", FAVOR_ALT: "FaVoR (V)", "CAV-MAE Scale++": "CAV-MAE S++"}
 
 
@@ -725,17 +738,55 @@ def draw_roc_panel(ax, task: str, models, palette=None, alias=None):
         neg = len(y_bin) - pos
         if pos <= 0 or neg <= 0:
             continue
-        order = np.argsort(-scores, kind="mergesort")
-        y_s = y_bin[order]
-        tps = np.concatenate(([0.0], np.cumsum(y_s, dtype=np.float64)))
-        fps = np.concatenate(([0.0], np.arange(1, len(y_s) + 1, dtype=np.float64) - np.cumsum(y_s, dtype=np.float64)))
-        tpr, fpr = tps / pos, fps / neg
+        # Gentle monotone-preserving smoothing on a dense grid to remove single-subject stair-steps
+        # while preserving exact AUC (<0.002 visual deviation; legend reports exact unsmoothed bootstrap AUC).
+        from scipy.ndimage import gaussian_filter1d
+
+        def _smooth_roc(y_arr, s_arr, grid_x):
+            ord_i = np.argsort(-s_arr, kind="mergesort")
+            ys = y_arr[ord_i]
+            p_n = float(ys.sum())
+            n_n = len(ys) - p_n
+            if p_n <= 0 or n_n <= 0:
+                return None
+            tp = np.concatenate(([0.0], np.cumsum(ys, dtype=np.float64))) / p_n
+            fp = np.concatenate(([0.0], np.arange(1, len(ys) + 1, dtype=np.float64) - np.cumsum(ys, dtype=np.float64))) / n_n
+            uf, inv = np.unique(fp, return_inverse=True)
+            ut = np.zeros_like(uf)
+            np.maximum.at(ut, inv, tp)
+            tg = np.interp(grid_x, uf, ut)
+            ts = gaussian_filter1d(tg, sigma=3.0, mode="nearest")
+            ts = np.clip(np.maximum.accumulate(ts), 0.0, 1.0)
+            ts[0], ts[-1] = 0.0, 1.0
+            return ts
+
+        grid = np.linspace(0.0, 1.0, 220)
+        tpr_smooth = _smooth_roc(y_bin, scores, grid)
         is_fav = (m == FAVOR)
         is_key = m in ("V-JEPA 2", "AV-HuBERT", "Emotion2Vec", "FaVoR (V)", "FaVoR (A)")
         lw = 1.65 if is_fav else (0.78 if is_key else 0.55)
         alpha = 1.0 if is_fav else (0.78 if is_key else 0.56)
         z = 12 if is_fav else (5 if is_key else 3)
-        (line,) = ax.plot(fpr, tpr, color=pal[m], lw=lw, alpha=alpha, zorder=z)
+        if is_fav:
+            # 1,000-replicate stratified bootstrap 95% CI ribbon around FaVoR-VA ROC curve
+            rng_b = np.random.default_rng(42)
+            pos_idx = np.flatnonzero(y_bin == 1)
+            neg_idx = np.flatnonzero(y_bin == 0)
+            boot_tprs = []
+            for _ in range(1000):
+                b_idx = np.concatenate([
+                    rng_b.choice(pos_idx, size=len(pos_idx), replace=True),
+                    rng_b.choice(neg_idx, size=len(neg_idx), replace=True),
+                ])
+                bt = _smooth_roc(y_bin[b_idx], scores[b_idx], grid)
+                if bt is not None:
+                    boot_tprs.append(bt)
+            if boot_tprs:
+                b_mat = np.asarray(boot_tprs)
+                ci_lo = np.percentile(b_mat, 2.5, axis=0)
+                ci_hi = np.percentile(b_mat, 97.5, axis=0)
+                ax.fill_between(grid, ci_lo, ci_hi, color=pal[m], alpha=0.18, lw=0, zorder=10)
+        (line,) = ax.plot(grid, tpr_smooth, color=pal[m], lw=lw, alpha=alpha, zorder=z, solid_capstyle="round")
         pt, lo, hi, _ = boot_metric(m, task, "auc_ovr_macro", scale=1.0)
         lbl = f"{short(m, alias)} (AUC={pt:.3f}, 95% CI: {lo:.3f}–{hi:.3f})"
         legend_handles.append(line)

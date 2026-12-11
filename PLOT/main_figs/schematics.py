@@ -71,8 +71,9 @@ def _rbox(ax, x, y, w, h, fc, ec="none", r=8, lw=0.6, ls="-", z=2):
 def _arrow(ax, x0, y0, x1, y1, color=None, lw=1.05, ls="-", rad=0.0, scale=7.8, style="-|>", z=6):
     arr = FancyArrowPatch((x0, y0), (x1, y1),
                           connectionstyle=f"arc3,rad={rad}",
-                          arrowstyle=f"{style},head_length=0.52,head_width=0.30",
+                          arrowstyle=f"{style},head_length=0.45,head_width=0.28",
                           color=color or PAL["arrow"], lw=lw, ls=ls,
+                          shrinkA=0, shrinkB=0,
                           mutation_scale=scale, zorder=z)
     ax.add_patch(arr)
     return arr
@@ -285,50 +286,85 @@ def draw_fig1_panel_a(cv):
         _embed_png(cv.px, img_p, sx0 + 12, 68, sx1 - 12, 244, z=1)
         cv.text((sx0 + sx1) / 2, 261, lbl, fontsize=4.9, color=PAL["ink"], zorder=2)
         if i < 2:
-            _arrow(cv.px, sx1 + 5, 170, sx1 + 35, 170, color=PAL["coral"], lw=1.2, scale=7.8, z=4)
+            _arrow(cv.px, sx1 + 6, 170, sx1 + 34, 170, color=PAL["coral"], lw=1.15, scale=7.2, z=4)
 
-    cv.text(452, 304, "Open Multimodal Datasets (29 Public Corpora)", fontsize=5.8, weight="bold", color=PAL["ink"], zorder=2)
+    cv.text(452, 292, "Open Multimodal Datasets (29 Public Corpora)", fontsize=5.7, weight="bold", color=PAL["ink"], zorder=2)
+    # Compact modality text-color key right below the section title
+    av_txt_col = "#2E6F76"     # Deep Teal -> Audio-Visual (paired video + audio)
+    aud_txt_col = "#A66E36"    # Deep Apricot -> Audio-only
+    cv.text(320, 313, "● Audio-Visual (13)", fontsize=4.35, weight="bold", color=av_txt_col, zorder=2)
+    cv.text(584, 313, "● Audio-only (16)", fontsize=4.35, weight="bold", color=aud_txt_col, zorder=2)
+
+    mod_map = C.dataset_modality()
+    mod_map.setdefault("Androids", "A")
+    mod_map.setdefault("EATD", "A")
+
+    def _draw_colored_ds_rows(cx_center, y_start, rows_list, dy, fs):
+        for r_idx, items in enumerate(rows_list):
+            yy = y_start + r_idx * dy
+            if len(items) == 1:
+                nm = items[0]
+                col = av_txt_col if mod_map.get(nm, "A") == "AV" else aud_txt_col
+                cv.text(cx_center, yy, nm, fontsize=fs, weight="normal", color=col, zorder=2)
+            else:
+                # Place left & right items symmetrically around a neutral midpoint dot
+                n_left, n_right = items[0], items[1]
+                c_l = av_txt_col if mod_map.get(n_left, "A") == "AV" else aud_txt_col
+                c_r = av_txt_col if mod_map.get(n_right, "A") == "AV" else aud_txt_col
+                cv.text(cx_center, yy, "·", fontsize=fs, color="#888888", zorder=2)
+                cv.text(cx_center - 8, yy, n_left, ha="right", fontsize=fs, color=c_l, zorder=2)
+                cv.text(cx_center + 8, yy, n_right, ha="left", fontsize=fs, color=c_r, zorder=2)
+
     pillars = [
         (36, 286, U["aqua_tint"], U["aqua_deep"], "General AV & Speech (9)",
-         "VoxTube · VoxCeleb\nCNCVS3 · MAGICDATA\nCNCVS2 · AISHELL-1\nCNCVS1 · CNC-AV\nHDTF", "av"),
+         [["VoxTube", "VoxCeleb"], ["CNCVS3", "MAGICDATA"], ["CNCVS2", "AISHELL-1"],
+          ["CNCVS1", "CNC-AV"], ["HDTF"]], "av"),
         (326, 576, U["sage_tint"], U["sage_deep"], "Open Emotion (14)",
-         "MER242526 · MER2023\nESD-Chinese · M3ED\nEmotionTalk · CNSCED\nASVP-ESD · IEMOCAP\nEMOVIE · CREMA-D\nCSEMOTIONS · RAVDESS\nEMNS · CASIA", "emo"),
+         [["MER242526", "MER2023"], ["ESD-Chinese", "M3ED"], ["EmotionTalk", "CNSCED"],
+          ["ASVP-ESD", "IEMOCAP"], ["EMOVIE", "CREMA-D"], ["CSEMOTIONS", "RAVDESS"],
+          ["EMNS", "CASIA"]], "emo"),
         (616, 866, U["rose_tint"], U["rose_deep"], "Open Mental Health (6)",
-         "PDCH · CMDC\nAndroids · AVEC2014\nMODMA · EATD-Corpus", "mh"),
+         [["PDCH", "CMDC"], ["Androids", "AVEC2014"], ["MODMA", "EATD"]], "mh"),
     ]
-    for px0, px1, fc, dk, title, ds_list, kind in pillars:
-        cv.rounded(px0, 326, px1, 656, fc="white", ec="#DDDDDD", r=12, lw=0.6, z=0)
-        cv.rounded(px0 + 10, 336, px1 - 10, 374, fc=fc, ec="none", r=7, z=1)
-        cv.text((px0 + px1) / 2, 355, title, fontsize=4.8, weight="bold", color=dk, zorder=2)
+    for px0, px1, fc, dk, title, ds_rows, kind in pillars:
+        cv.rounded(px0, 330, px1, 658, fc="white", ec="#DDDDDD", r=12, lw=0.6, z=0)
+        cv.rounded(px0 + 10, 340, px1 - 10, 376, fc=fc, ec="none", r=7, z=1)
+        cv.text((px0 + px1) / 2, 358, title, fontsize=4.8, weight="bold", color=dk, zorder=2)
         cx_p = (px0 + px1) / 2
         if kind == "av":
-            _real_face_stack(cv.px, px0 + 24, 386, 74, 72, clip_idx=4, n=2, z=2)
-            _real_spec(cv.px, px0 + 112, 392, 114, 58, clip_idx=4, vad=True, z=2)
-            cv.text(cx_p, 558, ds_list, fontsize=4.45, color=PAL["ink"], linespacing=1.42, zorder=2)
+            _real_face_stack(cv.px, px0 + 24, 386, 72, 70, clip_idx=4, n=2, z=2)
+            _real_spec(cv.px, px0 + 110, 392, 114, 56, clip_idx=4, vad=True, z=2)
+            _draw_colored_ds_rows(cx_p, 488, ds_rows, dy=33, fs=4.4)
         elif kind == "emo":
             for k in range(3):
-                _real_face_stack(cv.px, px0 + 22 + k * 70, 388, 62, 62, clip_idx=k, n=1, z=2)
-            cv.text(cx_p, 556, ds_list, fontsize=4.2, color=PAL["ink"], linespacing=1.34, zorder=2)
+                _real_face_stack(cv.px, px0 + 22 + k * 70, 388, 60, 60, clip_idx=k, n=1, z=2)
+            _draw_colored_ds_rows(cx_p, 474, ds_rows, dy=27, fs=4.15)
         else:
             _real_wave(cv.px, px0 + 22, 394, 102, 52, clip_idx=1, color=PAL["coral"], vad=True, lw=0.75, z=2)
             _risk_bars(cv.px, px0 + 132, 392, 98, 56, z=2, compact=True)
-            cv.text(cx_p, 556, ds_list, fontsize=4.55, color=PAL["ink"], linespacing=1.55, zorder=2)
+            _draw_colored_ds_rows(cx_p, 502, ds_rows, dy=40, fs=4.55)
 
-    # Center mosaic (sampled strictly from PRIMARY_4 gradient!) + MARS-style FaVoR circular hub
+    # Center mosaic (sampled strictly from PRIMARY_4 gradient) + sleek concentric tri-modality FaVoR emblem
     rng = np.random.default_rng(7)
-    mosaic_cols = C.sample_grad4(6, pastel=0.20)
-    for col_i, x in enumerate(range(898, 1012, 34)):
-        for y in range(130 + col_i * 22, 560 - col_i * 22, 42):
-            if rng.random() < 0.65 - col_i * 0.05:
-                s = float(rng.integers(18, 26))
+    mosaic_cols = C.sample_grad4(6, pastel=0.22)
+    for col_i, x in enumerate(range(898, 998, 32)):
+        for y in range(145 + col_i * 26, 545 - col_i * 26, 42):
+            if rng.random() < 0.65 - col_i * 0.06:
+                s = float(rng.integers(16, 24))
                 mc = mosaic_cols[(col_i + int(y // 42)) % len(mosaic_cols)]
                 cv.px.add_patch(Rectangle((x + rng.integers(-3, 3), y + rng.integers(-3, 3)),
-                                          s, s, fc=mc, ec="none", alpha=max(0.32, 0.80 - col_i * 0.08), zorder=-3))
-    cv.px.add_patch(Circle((1098, 346), 92, fc="white", ec=U["rose"], lw=3.6, zorder=1))
-    _trapezoid_net(cv.px, 1034, 286, 128, 120, fc=U["rose_tint"], node_c1=PAL["coral"], node_c2=PAL["sky"],
-                   label="", taper=0.0, direction="vertical", z=2)
-    cv.text(1098, 346, "FaVoR", fontsize=9.0, weight="bold", color=PAL["ink"], zorder=4)
-    _arrow(cv.px, 1192, 346, 1216, 346, color=PAL["coral"], lw=1.35, scale=8.5, z=5)
+                                          s, s, fc=mc, ec="none", alpha=max(0.32, 0.78 - col_i * 0.08), zorder=-3))
+    cx_m, cy_m = 1094, 346
+    # Soft outer halo + crisp white emblem + 3 modality arc segments (Teal V, Apricot A, Coral-Rose VA)
+    cv.px.add_patch(Circle((cx_m, cy_m), 94, fc=U["rose_tint"], ec="none", alpha=0.55, zorder=0))
+    cv.px.add_patch(Circle((cx_m, cy_m), 80, fc="white", ec="#D8D2D4", lw=1.0, zorder=1))
+    for th0, th1, acol in [(38, 142, C.C0), (158, 262, C.C2), (278, 382, C.C3)]:
+        cv.px.add_patch(Arc((cx_m, cy_m), 144, 144, angle=0, theta1=th0, theta2=th1,
+                            color=acol, lw=3.2, capstyle="round", zorder=2))
+    cv.px.add_patch(Circle((cx_m, cy_m), 63, fc=U["zone_rose"], ec="none", alpha=0.65, zorder=2))
+    cv.text(cx_m, cy_m - 8, "FaVoR", fontsize=9.2, weight="bold", color=PAL["ink"], zorder=4)
+    cv.text(cx_m, cy_m + 24, "V · A · VA", fontsize=4.8, weight="bold", color=PAL["coral"], zorder=4)
+    _arrow(cv.px, cx_m + 84, cy_m, 1208, cy_m, color=PAL["coral"], lw=1.25, scale=7.6, z=5)
 
     # Right 2x2 Downstream Tasks
     cv.text(1544, 46, "Downstream Tasks", fontsize=6.0, weight="bold", color=PAL["ink"], zorder=2)
@@ -373,87 +409,89 @@ def draw_fig1_panel_d(cv):
     _real_spec(ax, 203, 38, 174, 28, clip_idx=1, masked=True, z=3)
     for k in range(3):
         _real_face_stack(ax, 205 + k * 58, 72, 52, 52, clip_idx=k + 1, n=1, masked=True, z=3)
-    ax.text(290, 136, "Local (2×2 s) · masked", ha="center", va="center", fontsize=4.6, color=PAL["ink"], zorder=4)
+    ax.text(290, 136, "Local (2×2 s, masked)", ha="center", va="center", fontsize=4.45, color=PAL["ink"], zorder=4)
 
     # Downward arrows from inputs -> side-by-side downward encoders (ROTATED 90 deg!)
-    _arrow(ax, 97, 148, 97, 178, color=PAL["steel"], lw=0.95, scale=7.0)
-    _arrow(ax, 290, 148, 290, 178, color=PAL["orange"], lw=0.95, scale=7.0)
-    _arrow(ax, 132, 148, 255, 178, color="#888888", lw=0.65, ls=(0, (2.5, 2)), scale=5.8)
-    _arrow(ax, 255, 148, 132, 178, color="#888888", lw=0.65, ls=(0, (2.5, 2)), scale=5.8)
+    _arrow(ax, 97, 149, 97, 179, color=PAL["steel"], lw=0.95, scale=6.6)
+    _arrow(ax, 290, 149, 290, 179, color=PAL["orange"], lw=0.95, scale=6.6)
+    _arrow(ax, 132, 149, 255, 179, color="#888888", lw=0.65, ls=(0, (2.5, 2)), scale=5.5)
+    _arrow(ax, 255, 149, 132, 179, color="#888888", lw=0.65, ls=(0, (2.5, 2)), scale=5.5)
 
     # Side-by-side downward trapezoids: FaVoR-V (left) & FaVoR-A (right)
-    _trapezoid_net(ax, 22, 184, 150, 84, fc=PAL["blue_t"], node_c1=PAL["steel"], node_c2=PAL["sky"],
+    _trapezoid_net(ax, 22, 184, 150, 78, fc=PAL["blue_t"], node_c1=PAL["steel"], node_c2=PAL["sky"],
                    label="", taper=0.14, direction="down", z=3)
-    ax.text(97, 276, "FaVoR-V (ViT-L)", ha="center", va="top", fontsize=4.8, color=PAL["ink"], zorder=5)
+    ax.text(97, 269, "FaVoR-V (ViT-L)", ha="center", va="top", fontsize=4.7, color=PAL["ink"], zorder=5)
 
-    _trapezoid_net(ax, 215, 184, 150, 84, fc=PAL["amber_t"], node_c1=PAL["orange"], node_c2=U["peach_mid"],
+    _trapezoid_net(ax, 215, 184, 150, 78, fc=PAL["amber_t"], node_c1=PAL["orange"], node_c2=U["peach_mid"],
                    label="", taper=0.14, direction="down", z=3)
-    ax.text(290, 276, "FaVoR-A (Large)", ha="center", va="top", fontsize=4.8, color=PAL["ink"], zorder=5)
+    ax.text(290, 269, "FaVoR-A (Large)", ha="center", va="top", fontsize=4.7, color=PAL["ink"], zorder=5)
 
-    # Downward arrows -> horizontal token strips (ROTATED 90 deg!)
-    _arrow(ax, 97, 296, 97, 318, color=PAL["steel"], lw=0.9, scale=6.6)
-    _arrow(ax, 290, 296, 290, 318, color=PAL["orange"], lw=0.9, scale=6.6)
-    _token_bar(ax, 30, 322, 134, 18, 6, PAL["blue_t"], "#333333", masked=(1, 4), lw=0.42, horizontal=True, z=4)
-    _token_bar(ax, 223, 322, 134, 18, 6, PAL["amber_t"], "#333333", masked=(2,), lw=0.42, horizontal=True, z=4)
+    # Downward arrows -> horizontal token strips (generous shaft length, zero shrink)
+    _arrow(ax, 97, 292, 97, 320, color=PAL["steel"], lw=0.9, scale=6.4)
+    _arrow(ax, 290, 292, 290, 320, color=PAL["orange"], lw=0.9, scale=6.4)
+    _token_bar(ax, 30, 324, 134, 17, 6, PAL["blue_t"], "#333333", masked=(1, 4), lw=0.42, horizontal=True, z=4)
+    _token_bar(ax, 223, 324, 134, 17, 6, PAL["amber_t"], "#333333", masked=(2,), lw=0.42, horizontal=True, z=4)
 
     # Converging downward arrows -> horizontal Bi-Cross V-A Adapter trapezoid
-    _arrow(ax, 97, 344, 158, 372, color=PAL["coral"], lw=0.95, scale=7.0)
-    _arrow(ax, 290, 344, 229, 372, color=PAL["coral"], lw=0.95, scale=7.0)
+    _arrow(ax, 97, 344, 158, 372, color=PAL["coral"], lw=0.95, scale=6.6)
+    _arrow(ax, 290, 344, 229, 372, color=PAL["coral"], lw=0.95, scale=6.6)
 
-    _trapezoid_net(ax, 54, 376, 279, 72, fc=PAL["peach"], node_c1=PAL["coral"], node_c2=PAL["orchid"],
-                   label="", taper=0.12, direction="down", z=3)
-    ax.text(W / 2, 412, "Bidirectional V–A Fusion", ha="center", va="center",
-            fontsize=5.2, weight="bold", color=PAL["ink"],
-            bbox=dict(boxstyle="round,pad=0.16", fc="white", ec="none", alpha=0.72), zorder=5)
+    _trapezoid_net(ax, 42, 376, 303, 66, fc=PAL["peach"], node_c1=PAL["coral"], node_c2=PAL["orchid"],
+                   label="", taper=0.11, direction="down", z=3)
+    ax.text(W / 2, 409, "Bidirectional V–A Fusion", ha="center", va="center",
+            fontsize=4.85, weight="bold", color=PAL["ink"],
+            bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.76), zorder=5)
 
     # Downward arrow -> horizontal fused latent tokens -> MSE + SIGReg
-    _arrow(ax, W / 2, 452, W / 2, 474, color=PAL["coral"], lw=0.95, scale=7.0)
-    _token_bar(ax, 68, 478, 251, 18, 8, PAL["lav_t"], "#333333", lw=0.42, horizontal=True, z=4)
-    _arrow(ax, W / 2, 498, W / 2, 518, color=PAL["steel"], lw=0.9, scale=6.8)
+    _arrow(ax, W / 2, 446, W / 2, 474, color=PAL["coral"], lw=0.95, scale=6.6)
+    _token_bar(ax, 68, 478, 251, 17, 8, PAL["lav_t"], "#333333", lw=0.42, horizontal=True, z=4)
+    _arrow(ax, W / 2, 498, W / 2, 522, color=PAL["steel"], lw=0.9, scale=6.4)
 
-    _rbox(ax, 56, 520, 275, 34, U["aqua_tint"], U["aqua_deep"], r=6, lw=0.75, z=3)
-    ax.text(W / 2, 537, "Latent MSE + Dual-level SIGReg", ha="center", va="center",
-            fontsize=4.75, weight="bold", color=PAL["ink"], zorder=4)
+    _rbox(ax, 26, 525, 335, 32, U["aqua_tint"], U["aqua_deep"], r=6, lw=0.75, z=3)
+    ax.text(W / 2, 541, "Latent MSE + Dual-level SIGReg", ha="center", va="center",
+            fontsize=4.6, weight="bold", color=PAL["ink"], zorder=4)
 
 
 # ----------------------------------------------------------------------------- Fig. 2a
 def draw_fig2_panel_a(cv):
-    """Fig. 2a: Exact MARS Fig. 2a minimalism with real RAVDESS frames + spectrogram & peach trapezoid."""
+    """Fig. 2a: Exact MARS Fig. 2a minimalism with real RAVDESS frames + spectrogram & aligned bottom labels."""
     ax = cv.box(46, 22, 815, 396)
     W, H = 769, 374
     ax.text(W / 2, 18, "Eight-Clip MIL Clinical Screening Workflow", ha="center", va="center",
-            fontsize=6.1, color=PAL["ink"], zorder=3)
+            fontsize=6.1, weight="bold", color=PAL["ink"], zorder=3)
+
+    lbl_y = 250  # Unified horizontal baseline for all 5 stage labels
 
     # Real multi-frame video + real log-Mel spectrogram
     _real_face_stack(ax, 22, 74, 108, 102, clip_idx=4, n=3, z=3)
     _real_spec(ax, 18, 184, 116, 40, clip_idx=4, vad=True, z=3)
-    ax.text(76, 242, "Reading session", ha="center", va="center", fontsize=5.1, color=PAL["ink"], zorder=4)
+    ax.text(76, lbl_y, "Reading session", ha="center", va="center", fontsize=5.15, color=PAL["ink"], zorder=4)
 
-    _arrow(ax, 142, 154, 178, 154, lw=1.05)
+    _arrow(ax, 142, 152, 176, 152, lw=1.05, scale=7.2)
     # x8 Clips real mini stack
     for k in range(2, -1, -1):
         off = k * 8
         _rbox(ax, 184 + off, 94 - off * 0.5, 84, 122, "#FFFFFF", "#888888", r=3, lw=0.55, z=2 + (2 - k) * 0.2)
     _real_face_stack(ax, 196, 102, 60, 60, clip_idx=0, n=1, z=4)
     _real_wave(ax, 194, 168, 64, 36, clip_idx=0, color=PAL["steel"], vad=True, lw=0.65, z=4)
-    ax.text(226, 242, "×8 Clips", ha="center", va="center", fontsize=5.1, color=PAL["ink"], zorder=5)
+    ax.text(226, lbl_y, "×8 Clips", ha="center", va="center", fontsize=5.15, color=PAL["ink"], zorder=5)
 
-    _arrow(ax, 294, 154, 330, 154, lw=1.05)
+    _arrow(ax, 294, 152, 328, 152, lw=1.05, scale=7.2)
     _trapezoid_net(ax, 334, 96, 126, 110, fc=PAL["peach"], node_c1=PAL["coral"], node_c2=PAL["orange"],
-                   label="FaVoR-VA", sub="Backbone", fs=5.4, taper=0.14, direction="right", z=3)
+                   label="", sub=None, fs=5.2, taper=0.14, direction="right", z=3)
+    ax.text(397, lbl_y, "FaVoR-VA", ha="center", va="center", fontsize=5.15, color=PAL["ink"], zorder=5)
 
-    _arrow(ax, 466, 152, 496, 152, lw=1.05)
+    _arrow(ax, 466, 152, 496, 152, lw=1.05, scale=7.2)
     wts = [0.32, 0.82, 0.48, 0.94, 0.36, 0.70, 0.54, 0.62]
     ax.plot([502, 626], [202, 202], color="#222222", lw=0.6, zorder=3)
     for i, wt in enumerate(wts):
         bh = 74 * wt
         ax.add_patch(Rectangle((506 + i * 15, 202 - bh), 11, bh, fc=U["lavender"], ec="#333333", lw=0.4, zorder=4))
-    ax.text(564, 226, "MIL ($\\alpha_1 \\dots \\alpha_8$)", ha="center", va="center", fontsize=5.1, color=PAL["ink"], zorder=4)
+    ax.text(564, lbl_y, "MIL ($\\alpha_1 \\dots \\alpha_8$)", ha="center", va="center", fontsize=5.15, color=PAL["ink"], zorder=4)
 
-    _arrow(ax, 632, 152, 658, 152, color=PAL["coral"], lw=1.05)
+    _arrow(ax, 632, 152, 658, 152, color=PAL["coral"], lw=1.05, scale=7.2)
     _risk_bars(ax, 662, 106, 98, 96, z=3, compact=True)
-    ax.text(712, 226, "Clinical risk", ha="center", va="center", fontsize=5.1, color=PAL["ink"], zorder=5)
-    ax.text(712, 244, "13 endpoints", ha="center", va="center", fontsize=4.3, color=PAL["sub"], zorder=5)
+    ax.text(712, lbl_y, "Clinical risk", ha="center", va="center", fontsize=5.15, color=PAL["ink"], zorder=5)
 
 
 # ----------------------------------------------------------------------------- Fig. 3a

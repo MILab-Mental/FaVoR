@@ -75,41 +75,47 @@ def _ord_metric(model: str, task: str) -> float:
 
 
 def _draw_panel_b_saliency(cv):
-    """MARS Fig. 2b-faithful 2x4 real open-source RAVDESS faces + live FaVoR-VA 4-query attention overlay
-    with sleek right-side dark-slate anatomical query legend strip."""
+    """2x4 real RAVDESS expressive faces + live FaVoR-VA 4-query spatial attention showing consistent
+    anatomical disentanglement across expressions, with crisp title & non-overlapping labels."""
     demo = np.load(INTERP_DIR / "open_demo_assets.npz", allow_pickle=False)
     summary = json.loads((INTERP_DIR / "analysis_summary.json").read_text(encoding="utf-8"))
     qc = summary["cohort_qc"]
     reg = summary["spatial_attention"]["Overall Disorder"]["regional_mass"]
 
-    # 2 rows x 4 columns of crisp square photos (x: 904..1860, y: 18..366) + dark legend bar (x: 1868..2142)
-    cell = 166
-    gap = 8
-    x_start = 904
-    y_top, y_bot = 18, 18 + cell + gap
+    # Title aligned vertically with Panel a's title (y=40)
+    cv.text(1524, 34, "Anatomical Disentanglement of FaVoR-VA Spatial Queries Across Expressions",
+            fontsize=6.0, weight="bold", color="#1A1A1A", zorder=3)
 
-    # Right neutral dark-charcoal legend bar (exact MARS Fig. 2b visual signature!)
-    lx0, ly0, lx1, ly1 = x_start + 4 * cell + 3 * gap + 12, y_top, 2144, y_bot + cell
+    # 2 rows x 4 columns of crisp square photos (x: 906..1826, y: 54..368) + dark legend card (x: 1840..2146)
+    cell = 152
+    gap = 8
+    x_start = 906
+    y_top, y_bot = 54, 54 + cell + gap
+
+    # Sleek right-side anatomical specialization legend
+    lx0, ly0, lx1, ly1 = x_start + 4 * cell + 3 * gap + 14, y_top, 2146, y_bot + cell
     cv.px.add_patch(
-        C.Rectangle((lx0, ly0), lx1 - lx0, ly1 - ly0, fc="#555555", ec="none", zorder=1)
+        C.Rectangle((lx0, ly0), lx1 - lx0, ly1 - ly0, fc="#4D545A", ec="none", zorder=1)
     )
     leg_items = [
-        (C.C1, f"Q1 Upper / brow ({reg['Q1']['upper']*100:.0f}%)"),
-        (C.C0, f"Q2 Mid / orbital ({reg['Q2']['center']*100:.0f}%)"),
-        (C.C3, f"Q3 Lower / mouth ({reg['Q3']['lower']*100:.0f}%)"),
+        (C.C1, f"Q1 Brow / upper ({reg['Q1']['upper']*100:.0f}%)"),
+        (C.C0, f"Q2 Eyes / mid-face ({reg['Q2']['center']*100:.0f}%)"),
+        (C.C3, f"Q3 Mouth / lower ({reg['Q3']['lower']*100:.0f}%)"),
         (C.C2, f"Q4 Head posture ({reg['Q4']['border']*100:.0f}%)"),
     ]
-    cv.px.text(lx0 + 18, ly0 + 28, "FaVoR-VA spatial queries", fontsize=4.9, fontweight="bold",
+    cv.px.text(lx0 + 18, ly0 + 26, "Query specialization", fontsize=5.0, fontweight="bold",
                color="white", ha="left", va="center", zorder=3)
     for k, (col, txt) in enumerate(leg_items):
-        ry = ly0 + 70 + k * 48
-        cv.px.add_patch(C.Rectangle((lx0 + 18, ry - 11), 22, 22, fc=col, ec="none", zorder=3))
-        cv.px.text(lx0 + 50, ry, txt, fontsize=4.45, color="#F2F2F2", ha="left", va="center", zorder=3)
-    cv.px.plot([lx0 + 18, lx1 - 18], [ly0 + 266, ly0 + 266], color="#888888", lw=0.5, zorder=3)
-    cv.px.text(lx0 + 18, ly0 + 292, f"Query overlap: {qc['spatial_query_mean_offdiag_sq']:.3f}",
-               fontsize=4.35, color="#E5E5E5", ha="left", va="center", zorder=3)
-    cv.px.text(lx0 + 18, ly0 + 318, f"Zero-shot geometry r: {qc['face_geom_pred_r_mean']:.2f}",
-               fontsize=4.35, color="#E5E5E5", ha="left", va="center", zorder=3)
+        ry = ly0 + 62 + k * 42
+        cv.px.add_patch(C.Rectangle((lx0 + 18, ry - 10), 20, 20, fc=col, ec="none", zorder=3))
+        cv.px.text(lx0 + 48, ry, txt, fontsize=4.45, color="#F2F2F2", ha="left", va="center", zorder=3)
+    cv.px.plot([lx0 + 18, lx1 - 18], [ly0 + 226, ly0 + 226], color="#8A9298", lw=0.5, zorder=3)
+    cv.px.text(lx0 + 18, ly0 + 248, f"Mean query overlap: {qc['spatial_query_mean_offdiag_sq']:.3f}",
+               fontsize=4.3, color="#E8ECEF", ha="left", va="center", zorder=3)
+    cv.px.text(lx0 + 18, ly0 + 272, f"Zero-shot geometry r: {qc['face_geom_pred_r_mean']:.2f}",
+               fontsize=4.3, color="#E8ECEF", ha="left", va="center", zorder=3)
+    cv.px.text(lx0 + 18, ly0 + 296, "Open examples: RAVDESS",
+               fontsize=4.15, style="italic", color="#CBD2D8", ha="left", va="center", zorder=3)
 
     # 4 real RAVDESS clips (Happy, Sad, Angry, Fearful)
     for i in range(4):
@@ -118,22 +124,21 @@ def _draw_panel_b_saliency(cv):
         sp = demo["attn_4x7x7"][i]
         x0 = x_start + i * (cell + gap)
 
-        # Row 1: Raw studio open-source expressive face
+        # Row 1: Raw expressive face
         ax_top = cv.ax(x0, y_top, x0 + cell, y_top + cell)
         ax_top.imshow(img)
         ax_top.axis("off")
         if i == 0:
-            ax_top.text(0.05, 0.06, "Input", transform=ax_top.transAxes, fontsize=4.7,
+            ax_top.text(0.05, 0.06, "Raw face", transform=ax_top.transAxes, fontsize=4.55,
                         color="white", fontweight="bold", ha="left", va="bottom",
-                        bbox=dict(boxstyle="square,pad=0.14", fc="#222222", ec="none", alpha=0.65))
+                        bbox=dict(boxstyle="square,pad=0.14", fc="#222222", ec="none", alpha=0.68))
 
-        # Row 2: Live FaVoR-VA 4-query spatial attention smoothly blended onto real face
+        # Row 2: Live FaVoR-VA 4-query spatial attention blended onto real face
         ax_bot = cv.ax(x0, y_bot, x0 + cell, y_bot + cell)
         ax_bot.imshow(img)
         q1 = sp[0] / max(float(sp[0].max()), 1e-5)
         q2 = sp[1] / max(float(sp[1].max()), 1e-5)
         q3 = sp[2] / max(float(sp[2].max()), 1e-5)
-        # Unified 4-primary soft anatomical blend (Q1 C1-Sage, Q2 C0-Teal, Q3 C3-Rose)
         c_q1 = np.array(C.to_rgb(C.C1), dtype=np.float32)
         c_q2 = np.array(C.to_rgb(C.C0), dtype=np.float32)
         c_q3 = np.array(C.to_rgb(C.C3), dtype=np.float32)
@@ -141,14 +146,15 @@ def _draw_panel_b_saliency(cv):
         ov = np.zeros((7, 7, 4), dtype=np.float32)
         for ch in range(3):
             ov[..., ch] = np.clip((q1 * c_q1[ch] + q2 * c_q2[ch] + q3 * c_q3[ch]) / w_sum, 0, 1)
-        ov[..., 3] = np.clip(np.maximum.reduce([q1, q2, q3]) * 0.62, 0, 0.64)
+        ov[..., 3] = np.clip(np.maximum.reduce([q1, q2, q3]) * 0.64, 0, 0.66)
         ax_bot.imshow(ov, interpolation="bicubic", extent=(0, 224, 224, 0))
         ax_bot.axis("off")
         if i == 0:
-            ax_bot.text(0.05, 0.06, "FaVoR-VA", transform=ax_bot.transAxes, fontsize=4.7,
+            ax_bot.text(0.05, 0.06, "4-query attn.", transform=ax_bot.transAxes, fontsize=4.55,
                         color="white", fontweight="bold", ha="left", va="bottom",
-                        bbox=dict(boxstyle="square,pad=0.14", fc="#222222", ec="none", alpha=0.65))
-        cv.text(x0 + cell / 2, y_bot + cell + 19, f"RAVDESS ({name})", fontsize=5.1, color="#1A1A1A")
+                        bbox=dict(boxstyle="square,pad=0.14", fc="#222222", ec="none", alpha=0.68))
+        # Clean non-overlapping expression label centered cleanly below each column
+        cv.text(x0 + cell / 2, y_bot + cell + 18, name, fontsize=5.3, weight="normal", color="#1A1A1A")
 
 
 def main():

@@ -8,7 +8,8 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 
-from app.pretrain_video_lejepa.train import _trim_history, load_training_checkpoint, save_checkpoint
+from app.main import load_config
+from app.pretrain_video_lejepa.train import _trim_history, load_checkpoint, save_checkpoint
 from datasets.video_lejepa import VideoLeJEPAMultiCrop, collate_video_lejepa
 from models.video_lejepa import LeJEPALoss, ModelEMA, Projector, VideoLeJEPA, load_vjepa_encoder
 from models.video_jepa.vision_transformer import VisionTransformer, build_block_causal_mask
@@ -31,23 +32,22 @@ def tiny_model(token_drop_rate=0.5, attn_mode="block_causal"):
     return VideoLeJEPA(encoder, Projector(24, hidden_dim=16, output_dim=8))
 
 
-def test_trim_history_removes_unsaved_epoch_and_reused_accumulation_step(tmp_path):
+def test_trim_history_removes_steps_after_checkpoint(tmp_path):
     history = tmp_path / "history.csv"
     with history.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["epoch", "iteration", "global_step"])
+        writer = csv.DictWriter(handle, fieldnames=["step", "epoch", "loss"])
         writer.writeheader()
         writer.writerows([
-            {"epoch": 1, "iteration": 0, "global_step": 1},
-            {"epoch": 1, "iteration": 1, "global_step": 2},
-            {"epoch": 2, "iteration": 0, "global_step": 2},
-            {"epoch": 2, "iteration": 1, "global_step": 3},
+            {"step": 1, "epoch": 1, "loss": 1.0},
+            {"step": 2, "epoch": 1, "loss": 0.9},
+            {"step": 3, "epoch": 2, "loss": 0.8},
         ])
 
-    _trim_history(history, checkpoint_epoch=1, checkpoint_step=2)
+    _trim_history(history, maximum_step=2)
 
     with history.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
-    assert [(int(row["epoch"]), int(row["global_step"])) for row in rows] == [(1, 1), (1, 2)]
+    assert [int(row["step"]) for row in rows] == [1, 2]
 
 
 def test_multicrop_shapes_and_temporal_contract():
@@ -203,14 +203,20 @@ def test_two_optimizer_steps_and_resume():
         ema.update(model, step)
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "latest.pt"
-        save_checkpoint(path, model, optimizer, None, ema, 2, 2, {"test": True})
+        save_checkpoint(path, model, optimizer, None, ema, 2, 1, {"test": True})
         restored = tiny_model(token_drop_rate=0.0, attn_mode="full")
         restored_optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
         restored_ema = ModelEMA(restored, update_every=1, device="cpu")
-        epoch, step, _ = load_training_checkpoint(path, restored, restored_optimizer, None, restored_ema)
-    assert (epoch, step) == (2, 2)
+        checkpoint = load_checkpoint(path, restored, restored_optimizer, None, restored_ema)
+    assert (checkpoint["step"], checkpoint["epoch"]) == (2, 1)
     for left, right in zip(model.parameters(), restored.parameters()):
         assert torch.equal(left, right)
+
+    cfg = load_config("CONFIGS/tasks/pretrain/video/lejepa/favor-112px-48frames-8fps.yaml")
+    assert cfg["meta"]["save_every_steps"] == 5000
+    assert cfg["meta"]["log_every_steps"] == 50
+    assert cfg["optimization"]["total_steps"] == 100000
+    assert cfg["optimization"]["warmup_steps"] == 10000
 
 
 def test_legacy_vjepa_defaults_have_no_cls_and_keep_all_patches():

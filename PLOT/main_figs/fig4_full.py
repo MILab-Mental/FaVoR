@@ -120,17 +120,16 @@ def main():
         ax.axvline(sub_sep, color="#D4D4D4", ls=":", lw=0.55, zorder=1)
 
     groups = [
-        (0, 13, "Audio (n = 14) · Direct → DA → DA-S → FaVoR", C.UNI["aqua_tint"], C.UNI["aqua"]),
-        (14, 25, "Video (n = 12) · Direct → DA → FaVoR", C.UNI["peach_tint"], C.UNI["peach_mid"]),
-        (26, 34, "AV (n = 9) · Direct → DA → DA-S → FaVoR", C.UNI["rose_tint"], C.UNI["rose"]),
+        (0, 13, "Audio (n = 14) · Direct → DA → DA-S → FaVoR", C.UNI["aqua_deep"]),
+        (14, 25, "Video (n = 12) · Direct → DA → FaVoR", C.UNI["peach_deep"]),
+        (26, 34, "AV (n = 9) · Direct → DA → DA-S → FaVoR", C.UNI["rose_deep"]),
     ]
     n_tot = len(MODELS_35)
     ax_x0, ax_x1 = 102, 1906
-    for i0, i1, label, fc, ec in groups:
+    for i0, i1, label, col in groups:
         px0 = ax_x0 + (i0 - 0.1 + 0.6) / (n_tot + 0.2) * (ax_x1 - ax_x0)
         px1 = ax_x0 + (i1 + 0.1 + 0.6) / (n_tot + 0.2) * (ax_x1 - ax_x0)
-        cv.rounded(px0, 16, px1, 50, fc=fc, ec=ec, r=10, lw=0.65, z=-2)
-        cv.text((px0 + px1) / 2, 33, label, fontsize=5.15, weight="bold", color="#2B2B2B", zorder=1)
+        cv.text((px0 + px1) / 2, 34, label, fontsize=5.35, weight="bold", color=col, zorder=1)
 
     ax.set(xlim=(-0.6, n_tot - 0.4), ylim=(lo, hi))
     ax.set_ylabel("Overall performance (%)", fontsize=6.6, labelpad=4)
@@ -306,19 +305,20 @@ def main():
         s8 = np.asarray(traj_vdb[gname]["sem_8"])
         rel8 = m8 - m8[0]
         c = GRP_COLORS[gname]
+        c_line = C.darken(c, 0.84)
         is_main = gname in ("Healthy Control", "Depression")
-        ax_e.plot(xs_t, rel8, color=c, lw=1.60 if is_main else 1.15, marker="o", ms=3.4 if is_main else 2.8,
-                  mec=C.darken(c, 0.72), mew=0.4, label=gname, zorder=5 if is_main else 3)
-        ax_e.fill_between(xs_t, rel8 - s8, rel8 + s8, color=c, alpha=0.13, lw=0, zorder=2)
+        ax_e.plot(xs_t, rel8, color=c_line, lw=1.60 if is_main else 1.15, marker="o", ms=3.4 if is_main else 2.8,
+                  mfc=c, mec=C.darken(c, 0.68), mew=0.55, label=gname, zorder=5 if is_main else 3)
+        ax_e.fill_between(xs_t, rel8 - s8, rel8 + s8, color=c, alpha=0.18, lw=0, zorder=2)
 
     hc_dle = traj_vdb["Healthy Control"]["late_minus_early"]
     dp_dle = traj_vdb["Depression"]["late_minus_early"]
     ax_e.text(0.03, 0.95, f"Control late–early warmup: +{hc_dle:.2f} dB (P = 5.5×10⁻⁷)",
-              transform=ax_e.transAxes, fontsize=4.9, color=C.UNI["aqua_deep"], ha="left", va="top")
+              transform=ax_e.transAxes, fontsize=4.9, color="#1A1A1A", ha="left", va="top")
     ax_e.text(0.03, 0.87, f"Depression late–early: {dp_dle:+.2f} dB (P = 0.41, reading fatigue)",
-              transform=ax_e.transAxes, fontsize=4.9, color=C.UNI["rose_deep"], ha="left", va="top")
+              transform=ax_e.transAxes, fontsize=4.9, color="#1A1A1A", ha="left", va="top")
     ax_e.text(0.97, 0.95, f"Frozen 5-fold CV AUROC = {auc_tot:.3f}",
-              transform=ax_e.transAxes, fontsize=4.8, color="#333333", ha="right", va="top")
+              transform=ax_e.transAxes, fontsize=4.8, color="#1A1A1A", ha="right", va="top")
 
     ax_e.set(xlim=(0.75, 8.25), ylim=(-0.50, 1.58))
     ax_e.set_xticks(xs_t)

@@ -66,6 +66,7 @@ def draw_panel_b_compact(cv):
     }
     dom_short = {"General": "General (9)", "Emotion": "Emotion (14)", "Mental health": "Mental (7)"}
 
+    mod_map = C.dataset_modality()
     cur_deg = 3.0
     for dom, sub in groups:
         c0, c1 = dom_cmap_rng[dom]
@@ -75,8 +76,12 @@ def draw_panel_b_compact(cv):
             th = np.radians(cur_deg)
             h = 0.25 + 0.30 * (np.log10(cnt) - log_min) / (log_max - log_min)
             frac = c0 + (c1 - c0) * (j / max(m - 1, 1))
-            ax.bar(th, h, width=width, bottom=r_inner, color=F1.POLAR_CMAP(frac),
-                   ec="white", lw=0.7, zorder=2)
+            is_audio_only = (mod_map.get(name, "AV") == "A")
+            bar_col = F1.POLAR_CMAP(frac)
+            ax.bar(th, h, width=width, bottom=r_inner, color=bar_col,
+                   ec="white" if not is_audio_only else C.darken(bar_col, 0.78),
+                   lw=0.7 if not is_audio_only else 0.45,
+                   hatch="///" if is_audio_only else None, zorder=2)
 
             deg = (-np.degrees(th)) % 360
             flip = 90 < deg < 270
@@ -103,65 +108,66 @@ def draw_panel_b_compact(cv):
     ax.plot(ang, np.full_like(ang, r_inner), color="#444444", lw=0.55, zorder=3)
     ax.set_ylim(0, 1.54)
 
+    # Compact modality hatch key tucked cleanly below Fig. 1b
+    ky = 1570
+    cv.px.add_patch(Rectangle((126, ky - 8), 22, 16, fc=C.UNI["aqua"], ec="#555555", lw=0.5, zorder=4))
+    cv.text(154, ky, "Audio-Visual (14)", ha="left", fontsize=4.6, color="#222222", zorder=4)
+    cv.px.add_patch(Rectangle((386, ky - 8), 22, 16, fc=C.UNI["peach"], ec="#555555", lw=0.5, hatch="///", zorder=4))
+    cv.text(414, ky, "Audio-only (16)", ha="left", fontsize=4.6, color="#222222", zorder=4)
+
 
 def draw_panel_c_compact(cv):
-    """Compact 2-row participant-level data split & evaluation protocol (x: 735..1118, y: 710..992)."""
+    """Borderless, airy 2-row participant-level data split & evaluation protocol (x: 735..1118, y: 710..992)."""
     glow = [(960, 685), (1145, 1580), (650, 1580)]
-    cv.px.add_patch(PathPatch(MplPath(glow + [glow[0]]), fc=C.UNI["zone_rose"], ec="none", alpha=0.62, zorder=-6))
+    cv.px.add_patch(PathPatch(MplPath(glow + [glow[0]]), fc=C.UNI["zone_rose"], ec="none", alpha=0.52, zorder=-6))
     ax = cv.box(735, 710, 1118, 992)
     W, H = 383, 282
     U = C.UNI
-    ax.add_patch(PathPatch(MplPath([(4, 4), (W - 4, 4), (W - 4, H - 4), (4, H - 4), (4, 4)]),
-                           fc="white", ec="#D8D8D8", lw=0.75, alpha=0.94, zorder=0))
-    ax.text(W / 2, 20, "Data Partitioning & Evaluation", ha="center", va="center",
-            fontsize=5.3, weight="bold", color=U["ink"], zorder=3)
+    ax.text(W / 2, 16, "Data Partitioning & Evaluation", ha="center", va="center",
+            fontsize=5.5, weight="bold", color=U["ink"], zorder=3)
 
-    # Row 1 (y: 38..106): General (9), Public (Train | Test), Clinical (Train | Internal Validation | External Validation)
-    r1_y, r1_h = 38, 68
+    # Row 1 (y: 42..106): concise non-overflowing split boxes
+    r1_y, r1_h = 42, 64
     row1_specs = [
-        (10, 58, U["sage_tint"], U["sage_deep"], "-", "General\n(9)\nUnlabeled", 3.55),
-        (74, 48, U["aqua_tint"], U["aqua_deep"], "-", "Public\nTrain", 3.8),
-        (122, 46, U["aqua"], U["aqua_deep"], "-", "Public\nTest", 3.8),
-        (174, 52, U["rose_tint"], U["rose_deep"], "-", "Clinical\nTrain", 3.8),
-        (226, 73, U["rose"], U["rose_deep"], "-", "Clinical\nInternal\nValidation", 3.55),
-        (299, 74, U["peach_tint"], U["peach_deep"], (0, (3, 2)), "Clinical\nExternal\nValidation", 3.55),
+        (4, 58, U["sage_tint"], U["sage_deep"], "-", "General\n(9)", 4.15),
+        (68, 52, U["aqua_tint"], U["aqua_deep"], "-", "Public\nTrain", 4.15),
+        (120, 48, U["aqua"], U["aqua_deep"], "-", "Public\nTest", 4.15),
+        (174, 54, U["rose_tint"], U["rose_deep"], "-", "Clinical\nTrain", 4.15),
+        (228, 74, U["rose"], U["rose_deep"], "-", "Clinical\nInternal", 4.15),
+        (302, 76, U["peach_tint"], U["peach_deep"], (0, (3, 2)), "Clinical\nExternal", 4.15),
     ]
     for bx, bw, fc, ec, ls, txt, fs in row1_specs:
-        ax.add_patch(Rectangle((bx, r1_y), bw, r1_h, fc=fc, ec=ec, lw=0.85, ls=ls, zorder=3))
+        ax.add_patch(Rectangle((bx, r1_y), bw, r1_h, fc=fc, ec=ec, lw=0.8, ls=ls, zorder=3))
         ax.text(bx + bw / 2, r1_y + r1_h / 2, txt, ha="center", va="center",
                 fontsize=fs, weight="bold", color=U["ink"], linespacing=1.18, zorder=4)
 
-    # Clean non-crossing pastel ribbons flowing directly from Row 1 into Row 2 (100% PRIMARY_4)
-    r2_y, r2_h = 198, 66
+    # Soft translucent flow ribbons from Row 1 splits into Row 2 stages
+    r2_y, r2_h = 204, 50
     ribbons = [
-        ([(10, r1_y + r1_h), (68, r1_y + r1_h), (74, r2_y), (10, r2_y)], U["sage"], 0.62),
-        ([(74, r1_y + r1_h), (98, r1_y + r1_h), (94, r2_y), (58, r2_y)], U["aqua"], 0.50),
-        ([(174, r1_y + r1_h), (198, r1_y + r1_h), (112, r2_y), (86, r2_y)], U["coral"], 0.45),
-        ([(98, r1_y + r1_h), (122, r1_y + r1_h), (188, r2_y), (132, r2_y)], U["aqua"], 0.66),
-        ([(198, r1_y + r1_h), (226, r1_y + r1_h), (246, r2_y), (188, r2_y)], U["rose"], 0.62),
-        ([(122, r1_y + r1_h), (168, r1_y + r1_h), (300, r2_y), (266, r2_y)], U["aqua_mid"], 0.68),
-        ([(226, r1_y + r1_h), (299, r1_y + r1_h), (338, r2_y), (300, r2_y)], U["rose"], 0.72),
-        ([(299, r1_y + r1_h), (373, r1_y + r1_h), (373, r2_y), (338, r2_y)], U["peach"], 0.78),
+        ([(4, r1_y + r1_h), (62, r1_y + r1_h), (70, r2_y), (4, r2_y)], U["sage"], 0.50),
+        ([(68, r1_y + r1_h), (94, r1_y + r1_h), (90, r2_y), (56, r2_y)], U["aqua"], 0.42),
+        ([(174, r1_y + r1_h), (198, r1_y + r1_h), (108, r2_y), (84, r2_y)], U["coral"], 0.36),
+        ([(94, r1_y + r1_h), (120, r1_y + r1_h), (190, r2_y), (132, r2_y)], U["aqua"], 0.52),
+        ([(198, r1_y + r1_h), (228, r1_y + r1_h), (246, r2_y), (190, r2_y)], U["rose"], 0.50),
+        ([(120, r1_y + r1_h), (168, r1_y + r1_h), (304, r2_y), (270, r2_y)], U["aqua_mid"], 0.54),
+        ([(228, r1_y + r1_h), (302, r1_y + r1_h), (342, r2_y), (304, r2_y)], U["rose"], 0.56),
+        ([(302, r1_y + r1_h), (378, r1_y + r1_h), (378, r2_y), (342, r2_y)], U["peach"], 0.60),
     ]
     for pts, col, alpha in ribbons:
         ax.add_patch(PathPatch(MplPath(pts + [pts[0]]), fc=col, ec="none", alpha=alpha, zorder=1))
 
-    # Row 2: 3 crisp pipeline stage boxes (Pretrain -> Fine-tune -> Evaluation)
-    F1._hgrad_box(ax, 10, r2_y, 102, r2_h, [U["sage_tint"], U["aqua_tint"]], r=8, ec=U["aqua_deep"], lw=0.95)
-    ax.text(61, r2_y + 22, "Pretrain", ha="center", va="center", fontsize=4.8, weight="bold", color=U["ink"], zorder=4)
-    ax.text(61, r2_y + 44, "PG-AVJEPA", ha="center", va="center", fontsize=3.75, color=U["sage_deep"], zorder=4)
+    # Row 2: 3 clean stage pills (no cluttered subtitles underneath)
+    F1._hgrad_box(ax, 4, r2_y, 104, r2_h, [U["sage_tint"], U["aqua_tint"]], r=8, ec=U["aqua_deep"], lw=0.9)
+    ax.text(56, r2_y + r2_h / 2, "Pretrain", ha="center", va="center", fontsize=5.1, weight="bold", color=U["ink"], zorder=4)
 
-    F1._hgrad_box(ax, 132, r2_y, 114, r2_h, [U["aqua_tint"], U["zone_cream"], U["rose_tint"]], r=8, ec="#555555", lw=0.95)
-    ax.text(189, r2_y + 22, "Fine-tune", ha="center", va="center", fontsize=4.8, weight="bold", color=U["ink"], zorder=4)
-    ax.text(189, r2_y + 44, "Linear / MIL-8", ha="center", va="center", fontsize=3.75, color=U["sub"], zorder=4)
+    F1._hgrad_box(ax, 132, r2_y, 114, r2_h, [U["aqua_tint"], U["zone_cream"], U["rose_tint"]], r=8, ec="#555555", lw=0.9)
+    ax.text(189, r2_y + r2_h / 2, "Fine-tune", ha="center", va="center", fontsize=5.1, weight="bold", color=U["ink"], zorder=4)
 
-    F1._hgrad_box(ax, 266, r2_y, 107, r2_h, [U["aqua"], U["peach"], U["rose"]], r=8, ec=U["rose_deep"], lw=0.95)
-    ax.text(319.5, r2_y + 22, "Evaluation", ha="center", va="center", fontsize=4.7, weight="bold", color=U["ink"], zorder=4)
-    ax.text(319.5, r2_y + 44, "Internal & External", ha="center", va="center", fontsize=3.65, color=U["ink"], zorder=4)
+    F1._hgrad_box(ax, 270, r2_y, 108, r2_h, [U["aqua"], U["peach"], U["rose"]], r=8, ec=U["rose_deep"], lw=0.9)
+    ax.text(324, r2_y + r2_h / 2, "Evaluation", ha="center", va="center", fontsize=5.1, weight="bold", color=U["ink"], zorder=4)
 
-    for xa, xb in [(113, 131), (247, 265)]:
-        ax.annotate("", xy=(xb, r2_y + r2_h / 2), xytext=(xa, r2_y + r2_h / 2),
-                    arrowprops=dict(arrowstyle="->", color="#333333", lw=1.1, mutation_scale=7), zorder=5)
+    for xa, xb in [(110, 130), (248, 268)]:
+        S._arrow(ax, xa, r2_y + r2_h / 2, xb, r2_y + r2_h / 2, color="#333333", lw=1.05, scale=6.6, z=5)
 
 
 def draw_panel_e_compact(cv):
