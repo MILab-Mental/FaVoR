@@ -534,6 +534,9 @@ def main(args):
             raise ValueError('full resume requires unchanged world size')
         if checkpoint.get('rng_states'):
             _restore_rng(checkpoint['rng_states'][rank])
+        if ema_state is not None:
+            ema_state = {name: param.data.detach().float().clone()
+                         for name, param in raw.named_parameters() if param.is_floating_point()}
     def _apply_freeze(freeze_backbone):
         for name, param in raw.named_parameters():
             is_head = (not name.startswith('va.'))

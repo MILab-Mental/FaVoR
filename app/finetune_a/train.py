@@ -204,6 +204,27 @@ def _criterion(task, optimization, train_dataset, num_class, device):
         )
     if task == "multi_label_classification":
         name = str(loss_cfg.get("name", "bce_with_logits")).lower()
+        if name == "asl":
+            gamma_neg = float(loss_cfg.get("gamma_neg", 4.0))
+            gamma_pos = float(loss_cfg.get("gamma_pos", 0.0))
+            clip = float(loss_cfg.get("clip", 0.05))
+            LOGGER.info("multi-label loss=asl gamma_neg=%.2f gamma_pos=%.2f clip=%.3f", gamma_neg, gamma_pos, clip)
+            class _AsymmetricLoss(nn.Module):
+                def forward(self, logits, targets):
+                    x, y = logits.float(), targets.float()
+                    xs_pos = torch.sigmoid(x)
+                    xs_neg = (1.0 - xs_pos + clip).clamp(max=1.0) if clip > 0 else (1.0 - xs_pos)
+                    los_pos = y * torch.nn.functional.logsigmoid(x)
+                    los_neg = (1.0 - y) * xs_neg.clamp_min(1e-8).log()
+                    if gamma_neg > 0 or gamma_pos > 0:
+                        with torch.no_grad():
+                            pt = xs_pos * y + xs_neg * (1.0 - y)
+                            gamma = gamma_pos * y + gamma_neg * (1.0 - y)
+                            weight = (1.0 - pt).pow(gamma)
+                        los_pos = los_pos * weight
+                        los_neg = los_neg * weight
+                    return -(los_pos + los_neg).mean()
+            return _AsymmetricLoss()
         if name not in {"bce_with_logits", "bce"}:
             raise ValueError(f"Unsupported multi-label loss: {name}")
         weighting = str(loss_cfg.get("positive_weighting", "none")).lower()
