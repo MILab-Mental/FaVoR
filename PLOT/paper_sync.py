@@ -476,7 +476,7 @@ def build_macros(boot: dict) -> dict[str, str]:
     for tag, mk in [("EtwoV", "emotion2vec"), ("Leav", "leavjepa_da"), ("Avs", "avsiam"),
                     ("CavDa", "cavmae_da"), ("Vjepa", "vjepa2"), ("V", "favor_v"), ("A", "favor_a")]:
         m[f"{tag[0].lower()}{tag[1:]}Comp"] = f"{comps[mk]:.2f}"
-        m[f"vaCompGain{tag}"] = f"+{va_c - comps[mk]:.2f}"
+        m[f"vaCompGain{tag}"] = f"{va_c - comps[mk]:+.2f}"
 
     # 2. Clinical 13-task summary
     mh_auc = float(np.mean([_pt(boot, t, "favor_va", "auc_ovr_macro") for t in CLIN13]))
@@ -486,15 +486,21 @@ def build_macros(boot: dict) -> dict[str, str]:
     mh_auc_a = float(np.mean([_pt(boot, t, "favor_a", "auc_ovr_macro") for t in CLIN13]))
     mh_acc_v = float(np.mean([_pt(boot, t, "favor_v", "accuracy", 100) for t in CLIN13]))
     mh_acc_a = float(np.mean([_pt(boot, t, "favor_a", "accuracy", 100) for t in CLIN13]))
+    mh_f1_v = float(np.mean([_pt(boot, t, "favor_v", "f1_macro", 100) for t in CLIN13]))
+    mh_f1_a = float(np.mean([_pt(boot, t, "favor_a", "f1_macro", 100) for t in CLIN13]))
     m["mhAuc"] = f"{mh_auc:.3f}"
     m["mhAcc"] = f"{mh_acc:.2f}"
     m["mhFOne"] = f"{mh_f1:.2f}"
     m["mhAucV"] = f"{mh_auc_v:.3f}"
     m["mhAucA"] = f"{mh_auc_a:.3f}"
-    m["mhGainVAuc"] = f"+{(mh_auc - mh_auc_v)*100:.2f}"
-    m["mhGainAAuc"] = f"+{(mh_auc - mh_auc_a)*100:.2f}"
-    m["mhGainVAcc"] = f"+{mh_acc - mh_acc_v:.2f}"
-    m["mhGainAAcc"] = f"+{mh_acc - mh_acc_a:.2f}"
+    m["mhFOneV"] = f"{mh_f1_v:.2f}"
+    m["mhFOneA"] = f"{mh_f1_a:.2f}"
+    m["mhGainVAuc"] = f"{(mh_auc - mh_auc_v)*100:+.2f}"
+    m["mhGainAAuc"] = f"{(mh_auc - mh_auc_a)*100:+.2f}"
+    m["mhGainVAcc"] = f"{mh_acc - mh_acc_v:+.2f}"
+    m["mhGainAAcc"] = f"{mh_acc - mh_acc_a:+.2f}"
+    m["mhGainVFOne"] = f"{mh_f1 - mh_f1_v:+.2f}"
+    m["mhGainAFOne"] = f"{mh_f1 - mh_f1_a:+.2f}"
     for tag, mk in [("Vjepa", "vjepa2"), ("EtwoV", "emotion2vec"), ("Avh", "avhubert"),
                     ("Avs", "avsiam"), ("Leav", "leavjepa_da")]:
         b_acc = float(np.mean([_pt(boot, t, mk, "accuracy", 100) for t in CLIN13]))
@@ -512,8 +518,8 @@ def build_macros(boot: dict) -> dict[str, str]:
         m[f"{tag}Auc"] = f"{_pt(boot, tk, 'favor_va', 'auc_ovr_macro'):.3f}"
         m[f"{tag}Ci"] = _ci(boot, tk, "favor_va", "auc_ovr_macro", 1.0, 3)
     m["suiAcc"] = f"{_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'accuracy', 100):.2f}"
-    m["suiGainVAuc"] = f"+{(_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'auc_ovr_macro') - _pt(boot, 'DSM-SuicidalIdeation', 'favor_v', 'auc_ovr_macro'))*100:.1f}"
-    m["suiGainAAuc"] = f"+{(_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'auc_ovr_macro') - _pt(boot, 'DSM-SuicidalIdeation', 'favor_a', 'auc_ovr_macro'))*100:.1f}"
+    m["suiGainVAuc"] = f"{(_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'auc_ovr_macro') - _pt(boot, 'DSM-SuicidalIdeation', 'favor_v', 'auc_ovr_macro'))*100:+.1f}"
+    m["suiGainAAuc"] = f"{(_pt(boot, 'DSM-SuicidalIdeation', 'favor_va', 'auc_ovr_macro') - _pt(boot, 'DSM-SuicidalIdeation', 'favor_a', 'auc_ovr_macro'))*100:+.1f}"
 
     # 3. Public 15 benchmarks (ranked #1 on primary public metric: ACC for cls, F1 for openset, MAE for reg)
     pub_wins = 0

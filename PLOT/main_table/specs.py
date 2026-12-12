@@ -271,6 +271,9 @@ def resolve_prediction(model: ModelSpec, task: TaskSpec) -> Optional[ResolvedPre
 
     # FaVoR / reference models in OUTPUT/favors
     if model.key == "favor_a":
+        p_new = FAVORS_ROOT / "finetune_a" / "formal_3ep_lr5e6_eval" / task.name / "logs/eval_best_predict.csv"
+        if p_new.is_file():
+            return ResolvedPred(p_new, route_note="formal_3ep_lr5e6_eval")
         if task.scope == "mental":
             exp = "jepa-2to6s-instance8-attention"
         elif task.task_type == "regression":

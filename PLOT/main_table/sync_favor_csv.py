@@ -52,6 +52,9 @@ def _resolve_favor_row_csv(row_model: str, row_route: str, task: str) -> Path | 
     scope = "mental" if is_mental else "ordinary"
 
     if "FaVoR（A）" in row_model:
+        p_new = FAVORS_ROOT / "finetune_a" / "formal_3ep_lr5e6_eval" / task / "logs/eval_best_predict.csv"
+        if p_new.is_file():
+            return p_new
         exp = "jepa-2to6s-instance8-attention" if is_mental else (
             "favor-2to6s-layer-weighted" if t_type == "regression" else "favor-2to6s"
         )

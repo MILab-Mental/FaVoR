@@ -412,18 +412,52 @@ def main(args):
             raise ValueError(
                 f"Expected multi-hot labels of shape [N, {num_class}], got {targets.shape}"
             )
-        positives = targets.sum(axis=0)
-        negatives = len(targets) - positives
-        # Inverse-frequency weighting per class, mirroring the single-label CE weights.
-        # Classes with no positive example get weight 0 so they cannot destabilize BCE.
-        pos_weight = np.divide(negatives, positives, out=np.zeros_like(negatives), where=positives > 0)
-        criterion = nn.BCEWithLogitsLoss(
-            pos_weight=torch.tensor(pos_weight, dtype=torch.float32, device=device)
-        )
-        if is_main:
-            absent = np.flatnonzero(positives == 0).tolist()
-            LOGGER.info("pos_weight range=[%.2f, %.2f]; classes with no positive sample=%s",
-                        float(pos_weight.min()), float(pos_weight.max()), absent)
+        loss_cfg = cfgs_opt.get("loss") or {}
+        if isinstance(loss_cfg.get(task), dict):
+            loss_cfg = loss_cfg[task]
+        loss_name = str(loss_cfg.get("name", "bce_with_logits")).lower()
+        if loss_name == "asl":
+            gamma_neg = float(loss_cfg.get("gamma_neg", 4.0))
+            gamma_pos = float(loss_cfg.get("gamma_pos", 0.0))
+            clip = float(loss_cfg.get("clip", 0.05))
+            if is_main:
+                LOGGER.info(
+                    "multi-label loss=asl gamma_neg=%.2f gamma_pos=%.2f clip=%.3f",
+                    gamma_neg, gamma_pos, clip,
+                )
+
+            class _AsymmetricLoss(nn.Module):
+                def forward(self, logits, targets):
+                    x, y = logits.float(), targets.float()
+                    xs_pos = torch.sigmoid(x)
+                    xs_neg = (1.0 - xs_pos + clip).clamp(max=1.0) if clip > 0 else (1.0 - xs_pos)
+                    los_pos = y * torch.nn.functional.logsigmoid(x)
+                    los_neg = (1.0 - y) * xs_neg.clamp_min(1e-8).log()
+                    if gamma_neg > 0 or gamma_pos > 0:
+                        with torch.no_grad():
+                            pt = xs_pos * y + xs_neg * (1.0 - y)
+                            gamma = gamma_pos * y + gamma_neg * (1.0 - y)
+                            weight = (1.0 - pt).pow(gamma)
+                        los_pos = los_pos * weight
+                        los_neg = los_neg * weight
+                    return -(los_pos + los_neg).mean()
+
+            criterion = _AsymmetricLoss()
+        elif loss_name in {"bce_with_logits", "bce"}:
+            positives = targets.sum(axis=0)
+            negatives = len(targets) - positives
+            # Inverse-frequency weighting per class, mirroring the single-label CE weights.
+            # Classes with no positive example get weight 0 so they cannot destabilize BCE.
+            pos_weight = np.divide(negatives, positives, out=np.zeros_like(negatives), where=positives > 0)
+            criterion = nn.BCEWithLogitsLoss(
+                pos_weight=torch.tensor(pos_weight, dtype=torch.float32, device=device)
+            )
+            if is_main:
+                absent = np.flatnonzero(positives == 0).tolist()
+                LOGGER.info("pos_weight range=[%.2f, %.2f]; classes with no positive sample=%s",
+                            float(pos_weight.min()), float(pos_weight.max()), absent)
+        else:
+            raise ValueError(f"Unsupported multi-label loss: {loss_name}")
     elif task == "regression":
         criterion = nn.MSELoss()
     else:
