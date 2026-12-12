@@ -28,4 +28,4 @@ data:
     enabled: false
     samples_per_epoch: 640000
     exclude_split1: false
-    exclude_clinical_split_cols: []
+    exclude_clinical_split_cols: [DSMxSCL-AngerHostility_split]
