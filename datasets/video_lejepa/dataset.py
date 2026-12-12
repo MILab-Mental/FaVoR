@@ -22,10 +22,12 @@ class VideoLeJEPADataset(VideoDataset):
             samples, labels = self._load_data_path(str(path))
             return (dict(path=sample, label=label) for sample, label in zip(samples, labels))
         records = IndexedManifest(self.data_paths, read, kind='video-lejepa')
+        self.rows = records
         return ManifestColumn(records, 'path'), ManifestColumn(records, 'label'), records.counts
 
     def __getitem__(self, index):
         original_index = int(index)
+        valid_pool = getattr(self, "_valid_indices", None)
         for _ in range(10):
             path = self.samples[index]
             if isinstance(path, str) and path.lower().endswith((".jpg", ".jpeg", ".png")):
@@ -35,7 +37,10 @@ class VideoLeJEPADataset(VideoDataset):
             if loaded is not None:
                 loaded["path"] = str(path)
                 return loaded
-            index = int(np.random.randint(len(self)))
+            if valid_pool is not None and len(valid_pool) > 0:
+                index = int(valid_pool[int(np.random.randint(len(valid_pool)))])
+            else:
+                index = int(np.random.randint(len(self)))
         raise RuntimeError(f"failed to decode a valid video after 10 attempts (started at {original_index})")
 
     def _load_video(self, index):
@@ -63,7 +68,7 @@ class VideoLeJEPADataset(VideoDataset):
         return views
 
 
-def make_video_lejepa_dataset(data_cfg, rank=0, world_size=1, training=True):
+def make_video_lejepa_dataset(data_cfg, rank=0, world_size=1, training=True, seed=0):
     paths = data_cfg.get("datasets", [])
     if isinstance(paths, str):
         paths = [paths]
@@ -113,7 +118,21 @@ def make_video_lejepa_dataset(data_cfg, rank=0, world_size=1, training=True):
         allow_clip_overlap=False,
         filter_short_videos=data_cfg.get("filter_short_videos", False),
     )
-    if data_cfg.get("datasets_weights") is not None:
+    group_cfg = data_cfg.get("group_sampling") or {}
+    if training and bool(group_cfg.get("enabled", False)):
+        from datasets.va_lejepa.group_sampler import WeightedGroupDistributedSampler
+
+        sampler = WeightedGroupDistributedSampler(
+            dataset,
+            num_replicas=world_size,
+            rank=rank,
+            seed=seed,
+            cfg=group_cfg,
+            path_key="path",
+        )
+        if bool(group_cfg.get("exclude_split1", False)) and len(sampler.valid_indices) > 0:
+            dataset._valid_indices = sampler.valid_indices
+    elif data_cfg.get("datasets_weights") is not None:
         sampler = DistributedWeightedSampler(dataset, num_replicas=world_size, rank=rank, shuffle=training)
     else:
         sampler = torch.utils.data.distributed.DistributedSampler(

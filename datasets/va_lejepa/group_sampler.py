@@ -130,13 +130,14 @@ def _apply_repeat_caps(counts, caps, probs, total_size):
 class WeightedGroupDistributedSampler(Sampler):
     """Deterministic per-rank weighted group sampler over IndexedManifest rows."""
 
-    def __init__(self, dataset, num_replicas=1, rank=0, seed=0, cfg=None):
+    def __init__(self, dataset, num_replicas=1, rank=0, seed=0, cfg=None, path_key='video_path'):
         self.dataset = dataset
         self.num_replicas = int(num_replicas)
         self.rank = int(rank)
         self.seed = int(seed)
         self.epoch = 0
         self.start_index = 0
+        self.path_key = str(path_key)
         cfg = cfg or {}
 
         self.samples_per_epoch = int(cfg.get('samples_per_epoch', 640000))
@@ -150,7 +151,7 @@ class WeightedGroupDistributedSampler(Sampler):
         index_key = getattr(getattr(dataset, 'rows', None), 'directory', Path('manifest')).name
         clinical_cols = sorted(set(cfg.get('exclude_clinical_split_cols') or []))
         cache_sig = hashlib.sha1(repr((
-            'v2', exclude_split1, clinical_cols, str(Path(split_csv_dir).expanduser().resolve()),
+            'v2', self.path_key, exclude_split1, clinical_cols, str(Path(split_csv_dir).expanduser().resolve()),
         )).encode('utf-8')).hexdigest()[:10]
         cache_file = cache_dir / f'va_group_buckets_{index_key}_{cache_sig}.pkl'
 
@@ -169,16 +170,18 @@ class WeightedGroupDistributedSampler(Sampler):
             excluded_cnt = 0
             jsonl_path = getattr(dataset.rows, 'directory', None)
             if jsonl_path is not None and (jsonl_path / 'records.jsonl').is_file():
+                needle = f'["{self.path_key}", "'
+                nlen = len(needle)
                 with (jsonl_path / 'records.jsonl').open('r', encoding='utf-8') as f:
                     for idx, line in enumerate(f):
                         # Fast string extraction avoids json.loads overhead across 2.7M lines.
-                        pos = line.find('["video_path", "')
+                        pos = line.find(needle)
                         if pos >= 0:
-                            start = pos + 16
+                            start = pos + nlen
                             end = line.find('"', start)
                             vp = line[start:end]
                         else:
-                            vp = dict(json.loads(line))['video_path']
+                            vp = dict(json.loads(line))[self.path_key]
                         if excluded_paths and os.path.normpath(vp) in excluded_paths:
                             excluded_cnt += 1
                             continue
@@ -188,7 +191,7 @@ class WeightedGroupDistributedSampler(Sampler):
                             clinical_subjects[_clinical_subject_id(vp)].append(idx)
             else:
                 for idx in range(len(dataset.rows)):
-                    vp = dataset.rows[idx]['video_path']
+                    vp = dataset.rows[idx][self.path_key]
                     if excluded_paths and os.path.normpath(vp) in excluded_paths:
                         excluded_cnt += 1
                         continue
@@ -205,6 +208,9 @@ class WeightedGroupDistributedSampler(Sampler):
                     pickle.dump({'buckets': self.buckets, 'clinical_subjects': self.clinical_subjects, 'excluded_cnt': excluded_cnt}, f)
                 os.replace(tmp, cache_file)
         self.names = [k for k in self.buckets if weights_cfg.get(k, 0.0) > 0]
+        self.valid_indices = (
+            np.concatenate([self.buckets[k] for k in self.names]) if self.names else np.empty(0, dtype=np.int64)
+        )
         raw_w = np.asarray([weights_cfg[k] for k in self.names], dtype=np.float64)
         self.probs = raw_w / raw_w.sum()
         self.num_samples = int(math.ceil(self.samples_per_epoch / self.num_replicas))

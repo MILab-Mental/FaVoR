@@ -203,7 +203,7 @@ def main(args):
     elif is_main:
         save_checkpoint(folder / "init.pt", model, optimizer, scaler, ema, 0, 0, args)
 
-    _, loader, sampler = make_video_lejepa_dataset(data_cfg, rank=rank, world_size=world_size)
+    _, loader, sampler = make_video_lejepa_dataset(data_cfg, rank=rank, world_size=world_size, seed=seed)
     if not len(loader):
         raise ValueError("VIDEO-LeJEPA DataLoader is empty; reduce data.batch_size")
     total_steps = int(opt_cfg["total_steps"])

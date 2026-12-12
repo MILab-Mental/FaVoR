@@ -24,3 +24,8 @@ data:
   persistent_workers: true
   pin_mem: true
   drop_last: true
+  group_sampling:
+    enabled: false
+    samples_per_epoch: 640000
+    exclude_split1: false
+    exclude_clinical_split_cols: []
