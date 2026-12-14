@@ -64,9 +64,9 @@ _MODEL_TO_FEAT_PATH = {
     "AVSiam": "OUTPUT/baselines/finetune/avsiam-base-plus/direct/mental/{task}/features.npy",
     "CAV-MAE Scale++": "OUTPUT/baselines/finetune/cav-mae-scale-plus-plus/direct/mental/{task}/features.npy",
     "CAV-MAE Scale++ (Domain Adaption)": "OUTPUT/baselines/finetune/cav-mae-scale-plus-plus/continued-pretrained/mental/{task}/features.npy",
-    "FaVoR (V)": "OUTPUT/favors/finetune_v/mental/{task}/instance-sentences8/features.npy",
-    "FaVoR (A)": "OUTPUT/favors/finetune_a/mental/{task}/jepa-2to6s-instance8-attention/features.npy",
-    "FaVoR (VA)": "OUTPUT/favors/p2_eval/v2_30k/{task}/features.npy",
+    "FaVoR (V)": "OUTPUT/favors/finetune/video/legacy/mental/{task}/instance-sentences8/features.npy",
+    "FaVoR (A)": "OUTPUT/favors/finetune/audio/legacy/mental/{task}/jepa-2to6s-instance8-attention/features.npy",
+    "FaVoR (VA)": "OUTPUT/favors/finetune/va/v2_30k/{task}/features.npy",
 }
 
 

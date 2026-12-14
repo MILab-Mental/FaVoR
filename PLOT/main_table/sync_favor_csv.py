@@ -52,13 +52,13 @@ def _resolve_favor_row_csv(row_model: str, row_route: str, task: str) -> Path | 
     scope = "mental" if is_mental else "ordinary"
 
     if "FaVoR（A）" in row_model:
-        p_new = FAVORS_ROOT / "finetune_a" / "formal_3ep_lr5e6_eval" / task / "logs/eval_best_predict.csv"
+        p_new = FAVORS_ROOT / "finetune/audio/formal_3ep_lr5e6" / task / "logs/eval_best_predict.csv"
         if p_new.is_file():
             return p_new
         exp = "jepa-2to6s-instance8-attention" if is_mental else (
             "favor-2to6s-layer-weighted" if t_type == "regression" else "favor-2to6s"
         )
-        p = FAVORS_ROOT / "finetune_a" / scope / task / exp / "logs/eval_best_predict.csv"
+        p = FAVORS_ROOT / "finetune/audio/legacy" / scope / task / exp / "logs/eval_best_predict.csv"
         return p if p.is_file() else None
 
     if "emotion2vec" in row_model:
@@ -69,7 +69,7 @@ def _resolve_favor_row_csv(row_model: str, row_route: str, task: str) -> Path | 
         exp = "instance-sentences8" if is_mental else (
             "FaVoR-112px-48f-8fps-e5-layer-weighted" if t_type == "regression" else "FaVoR-112px-48f-8fps-e5"
         )
-        p = FAVORS_ROOT / "finetune_v" / scope / task / exp / "logs/eval_best_predict.csv"
+        p = FAVORS_ROOT / "finetune/video/legacy" / scope / task / exp / "logs/eval_best_predict.csv"
         return p if p.is_file() else None
 
     if "V-JEPA 2" in row_model:
@@ -78,16 +78,16 @@ def _resolve_favor_row_csv(row_model: str, row_route: str, task: str) -> Path | 
 
     if "FaVoR（VA）" in row_model:
         route_map = {
-            "anxiety-best": [FAVORS_ROOT / "finetune_va/mental-transfer" / task / "anxiety-best/logs/eval_best_predict.csv"],
-            "depression-best": [FAVORS_ROOT / "finetune_va/mental-transfer" / task / "depression-best/logs/eval_best_predict.csv"],
+            "anxiety-best": [FAVORS_ROOT / "finetune/va/legacy/mental-transfer" / task / "anxiety-best/logs/eval_best_predict.csv"],
+            "depression-best": [FAVORS_ROOT / "finetune/va/legacy/mental-transfer" / task / "depression-best/logs/eval_best_predict.csv"],
             "total-best": [
-                FAVORS_ROOT / "finetune_va/mental-transfer" / task / "total-best/logs/eval_best_predict.csv",
-                FAVORS_ROOT / "finetune_va/ordinary" / task / "total-best-b16/logs/eval_best_predict.csv",
+                FAVORS_ROOT / "finetune/va/legacy/mental-transfer" / task / "total-best/logs/eval_best_predict.csv",
+                FAVORS_ROOT / "finetune/va/legacy/ordinary" / task / "total-best-b16/logs/eval_best_predict.csv",
             ],
-            "v2_core": [FAVORS_ROOT / "p1_eval/v2_core" / task / "logs/eval_best_predict.csv"],
-            "v2_leakctrl": [FAVORS_ROOT / "p1_eval/v2_leakctrl" / task / "logs/eval_best_predict.csv"],
-            "v2_p2_30k": [FAVORS_ROOT / "p2_eval/v2_30k" / task / "logs/eval_best_predict.csv"],
-            "v2_p2_30k_opt": [FAVORS_ROOT / "p2_eval_opt" / task / "logs/eval_best_predict.csv"],
+            "v2_core": [FAVORS_ROOT / "archive_ablation/p1_eval/v2_core" / task / "logs/eval_best_predict.csv"],
+            "v2_leakctrl": [FAVORS_ROOT / "archive_ablation/p1_eval/v2_leakctrl" / task / "logs/eval_best_predict.csv"],
+            "v2_p2_30k": [FAVORS_ROOT / "finetune/va/v2_30k" / task / "logs/eval_best_predict.csv"],
+            "v2_p2_30k_opt": [FAVORS_ROOT / "finetune/va/v2_30k_opt" / task / "logs/eval_best_predict.csv"],
         }
         for p in route_map.get(row_route, []):
             if p.is_file():

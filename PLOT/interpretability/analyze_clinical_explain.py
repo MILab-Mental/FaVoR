@@ -2,7 +2,7 @@
 
 Reads OUTPUT/interpretability/clinical_explain_v2_30k.npz, joins participant-level
 continuous clinical scales from OUTPUT/figs/采集表/0922采集数据.xlsx and held-out
-FaVoR (VA) risk probabilities from OUTPUT/favors/p2_eval/v2_30k/*/logs/eval_best_predict.csv,
+FaVoR (VA) risk probabilities from OUTPUT/favors/finetune/va/v2_30k/*/logs/eval_best_predict.csv,
 and computes:
   1. Model spatial-query orthogonality & 16-dim FACS fidelity vs 68-pt landmarks.
   2. Group-level effect sizes (Cohen's d with 1000-bootstrap 95% CI, Cliff's delta,
@@ -43,7 +43,7 @@ from sklearn.preprocessing import StandardScaler
 ROOT = Path(__file__).resolve().parents[2]
 NPZ_PATH = ROOT / "OUTPUT/interpretability/clinical_explain_v2_30k.npz"
 XLSX_PATH = ROOT / "OUTPUT/figs/采集表/0922采集数据.xlsx"
-EVAL_DIR = ROOT / "OUTPUT/favors/p2_eval/v2_30k"
+EVAL_DIR = ROOT / "OUTPUT/favors/finetune/va/v2_30k"
 OUT_DIR = ROOT / "OUTPUT/interpretability"
 
 SCL_FACTORS = {

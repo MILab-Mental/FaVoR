@@ -31,7 +31,7 @@ Usage:
               OUTPUT/baselines/finetune/vjepa2-vit-large/direct
 
   # Extract FaVoR-VA (or FaVoR-A / FaVoR-V) runs once best.pt checkpoints are placed locally:
-  python -m app.extract_features --gpus 0 1 2 3 --roots OUTPUT/favors/p2_eval/v2_30k
+  python -m app.extract_features --gpus 0 1 2 3 --roots OUTPUT/favors/finetune/va/v2_30k
 """
 from __future__ import annotations
 

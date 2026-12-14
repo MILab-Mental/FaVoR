@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE))
 import common as C  # noqa: E402
 from fig4_full import ATTN_CMAP, GRP_COLORS, draw_face68_wireframe  # noqa: E402
 
-LOG_DIR = ROOT / "OUTPUT/favors/p2/v2_30k/logs"
+LOG_DIR = ROOT / "OUTPUT/favors/pretrain/va/v2_30k/logs"
 INTERP_DIR = ROOT / "OUTPUT/interpretability"
 SUPP_DIR = ROOT / "OUTPUT/figs/副图"
 SUPP_DIR.mkdir(parents=True, exist_ok=True)

@@ -1,7 +1,7 @@
 """6-GPU clinical behavioral interpretability extractor for FaVoR-VA (v2_p2_30k).
 
 Runs a single no-grad forward pass of the flagship PG-AVJEPA backbone
-(OUTPUT/favors/p2/v2_30k/step-30000.pt) across all ~2,193 paired clinical
+(OUTPUT/favors/pretrain/va/v2_30k/step-30000.pt) across all ~2,193 paired clinical
 reading sessions (8 chronological clips spanning start -> end per session),
 recording both model-internal and un-Z-scored physical behavioral markers:
   1. Model-internal anatomical facial spatial attention (v_spatial_attn [4, 7x7]),
@@ -52,8 +52,8 @@ from models.va_lejepa import build_va_lejepa, load_checkpoint
 from models.va_lejepa.physical_priors import _LMK_REGIONS, _stft_frame_features
 
 ROOT = Path(__file__).resolve().parents[2]
-CKPT_PATH = ROOT / "OUTPUT/favors/p2/v2_30k/step-30000.pt"
-CFG_PATH = ROOT / "OUTPUT/favors/p2/v2_30k/params-pretrain_va_lejepa.yaml"
+CKPT_PATH = ROOT / "OUTPUT/favors/pretrain/va/v2_30k/step-30000.pt"
+CFG_PATH = ROOT / "OUTPUT/favors/pretrain/va/v2_30k/params-pretrain_va_lejepa.yaml"
 CLINICAL_CSV = ROOT / "DATASET/splits-0901/csvs/3_私有临床数据_LV.csv"
 OUT_DIR = ROOT / "OUTPUT/interpretability"
 

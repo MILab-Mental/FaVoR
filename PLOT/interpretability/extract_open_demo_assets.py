@@ -29,8 +29,8 @@ from datasets.va_lejepa.va_manifest import source_key
 from models.va_lejepa import build_va_lejepa, load_checkpoint
 from models.va_lejepa.physical_priors import _stft_frame_features
 
-CKPT_PATH = ROOT / "OUTPUT/favors/p2/v2_30k/step-30000.pt"
-CFG_PATH = ROOT / "OUTPUT/favors/p2/v2_30k/params-pretrain_va_lejepa.yaml"
+CKPT_PATH = ROOT / "OUTPUT/favors/pretrain/va/v2_30k/step-30000.pt"
+CFG_PATH = ROOT / "OUTPUT/favors/pretrain/va/v2_30k/params-pretrain_va_lejepa.yaml"
 RAVDESS_CSV = ROOT / "DATASET/splits-0901/csvs/2_RAVDESS_SV.csv"
 OUT_NPZ = ROOT / "OUTPUT/interpretability/open_demo_assets.npz"
 
