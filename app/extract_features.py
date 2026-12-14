@@ -726,10 +726,15 @@ def _infer_app_family(args: dict, ckpt: dict) -> str:
 
 def _extract_single_run(run_dir: Path, device: torch.device, num_workers: int,
                         batch_size: int | None, overwrite: bool) -> bool:
+    run_dir = Path(run_dir).resolve()
+    try:
+        rel = run_dir.relative_to(ROOT)
+    except ValueError:
+        rel = run_dir
     out_path = run_dir / "features.npy"
     ckpt_path = run_dir / "best.pt"
     if out_path.exists() and not overwrite:
-        print(f"[SKIP] {run_dir.relative_to(ROOT)}", flush=True)
+        print(f"[SKIP] {rel}", flush=True)
         return True
     if not ckpt_path.is_file():
         print(f"[MISS] {ckpt_path}", flush=True)
@@ -752,7 +757,6 @@ def _extract_single_run(run_dir: Path, device: torch.device, num_workers: int,
         raise FloatingPointError(f"Nonfinite features/logits in {run_dir}")
 
     metrics, preds, probs = _metrics_for(task, out["labels"], logits_arr, num_class)
-    rel = run_dir.relative_to(ROOT)
     task_name = f"{run_dir.parent.name}/{run_dir.name}"
 
     payload = dict(
@@ -795,6 +799,22 @@ def _extract_single_run(run_dir: Path, device: torch.device, num_workers: int,
     del ckpt
     torch.cuda.empty_cache()
     return True
+
+
+def extract_single_run(
+    run_dir: Path,
+    device: torch.device | str | None = None,
+    num_workers: int = 4,
+    batch_size: int | None = None,
+    overwrite: bool = True,
+) -> bool:
+    """Public helper to extract schema_version=1 features.npy from run_dir/best.pt."""
+    os.environ.setdefault("USE_TF", "0")
+    if device is None:
+        device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    elif isinstance(device, str):
+        device = torch.device(device)
+    return _extract_single_run(Path(run_dir), device, num_workers, batch_size, overwrite)
 
 
 def run_worker(run_dirs: list[Path], device_str: str, num_workers: int,

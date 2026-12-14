@@ -226,5 +226,36 @@ def main(cfg, args, model=None):
             report['evaluations'][args.evaluate]['selection_split'] = 'test'
         if not cfg.get('no_save') and distributed.rank()==0:write_json(report_path, report)
         logger.info('%s samples=%d loss=%.6g', args.evaluate, metrics['samples'], metrics['loss'])
+        if (args.evaluate == 'test' and not cfg.get('no_save') and distributed.rank() == 0
+                and cfg.get('extract_features', True)
+                and not (cfg['data'].get('limit') or cfg.get('max_batches'))):
+            try:
+                from BASELINES.extract_features import extract_from_model
+                extract_from_model(
+                    output, cfg, model, device,
+                    checkpoint_path=Path(args.checkpoint),
+                    num_workers=int(cfg['data'].get('num_workers', 4)),
+                    overwrite=True,
+                )
+            except Exception:
+                logger.exception('Post-evaluation feature extraction failed for %s', output)
         return metrics
-    return fit(model, loaders, cfg, output, logger, device, args.resume, epoch_fn, test_epoch_fn=test_epoch_fn)
+    result = fit(model, loaders, cfg, output, logger, device, args.resume, epoch_fn, test_epoch_fn=test_epoch_fn)
+    if (not cfg.get('no_save') and distributed.rank() == 0
+            and cfg.get('extract_features', True)
+            and not getattr(args, 'skip_post_extract', False)
+            and not (cfg['data'].get('limit') or cfg.get('max_batches'))
+            and 'test' in loaders and (output / 'best.pt').is_file()):
+        try:
+            from BASELINES.extract_features import extract_from_model
+            best_ckpt = load_file(output / 'best.pt')
+            model.load_state_dict(best_ckpt['model'], strict=True)
+            extract_from_model(
+                output, cfg, model, device,
+                checkpoint_path=output / 'best.pt',
+                num_workers=int(cfg['data'].get('num_workers', 4)),
+                overwrite=True,
+            )
+        except Exception:
+            logger.exception('Post-training feature extraction failed for %s', output)
+    return result

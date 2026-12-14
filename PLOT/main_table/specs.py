@@ -166,11 +166,11 @@ MODELS: tuple[ModelSpec, ...] = (
 MODEL_BY_KEY: dict[str, ModelSpec] = {m.key: m for m in MODELS}
 
 _FAVOR_VA_ROUTE_DIRS: dict[str, tuple[str, ...]] = {
-    "anxiety-best": ("finetune/va/legacy/mental-transfer/{task}/anxiety-best",),
-    "depression-best": ("finetune/va/legacy/mental-transfer/{task}/depression-best",),
+    "anxiety-best": ("finetune/va/anxiety-best/{task}",),
+    "depression-best": ("finetune/va/depression-best/{task}",),
     "total-best": (
-        "finetune/va/legacy/mental-transfer/{task}/total-best",
-        "finetune/va/legacy/ordinary/{task}/total-best-b16",
+        "finetune/va/total-best/{task}",
+        "finetune/va/total-best-b16/{task}",
     ),
     "v2_core": ("archive_ablation/p1_eval/v2_core/{task}",),
     "v2_leakctrl": ("archive_ablation/p1_eval/v2_leakctrl/{task}",),
@@ -282,7 +282,7 @@ def resolve_prediction(model: ModelSpec, task: TaskSpec) -> Optional[ResolvedPre
             exp = "favor-2to6s-layer-weighted"
         else:
             exp = "favor-2to6s"
-        p = FAVORS_ROOT / "finetune/audio/legacy" / task.scope / task.name / exp / "logs/eval_best_predict.csv"
+        p = FAVORS_ROOT / "finetune/audio" / exp / task.name / "logs/eval_best_predict.csv"
         return ResolvedPred(p, route_note=exp) if p.is_file() else None
 
     if model.key == "favor_v":
@@ -295,7 +295,7 @@ def resolve_prediction(model: ModelSpec, task: TaskSpec) -> Optional[ResolvedPre
             exp = "FaVoR-112px-48f-8fps-e5-layer-weighted"
         else:
             exp = "FaVoR-112px-48f-8fps-e5"
-        p = FAVORS_ROOT / "finetune/video/legacy" / task.scope / task.name / exp / "logs/eval_best_predict.csv"
+        p = FAVORS_ROOT / "finetune/video" / exp / task.name / "logs/eval_best_predict.csv"
         return ResolvedPred(p, route_note=exp) if p.is_file() else None
 
     if model.key == "favor_va":

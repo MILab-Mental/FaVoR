@@ -156,6 +156,7 @@ def finetune(base,tasks,test,encoder_state=None):
         latest_checkpoint = folder / 'latest.pt' if uses_mental_test_selection(cfg) else None
         resume_checkpoint = latest_checkpoint if latest_checkpoint and latest_checkpoint.is_file() else best_checkpoint
         args=empty_args()
+        args.skip_post_extract = True
         if not test and resume_checkpoint.is_file():
             saved=load_file(resume_checkpoint)['config']
             for key in ('model','data','optimization','seed'):

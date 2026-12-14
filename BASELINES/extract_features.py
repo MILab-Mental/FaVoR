@@ -372,6 +372,116 @@ def _verify_against_metrics_json(run_dir: Path, metrics: dict, n_samples: int) -
 # Worker Entrypoint (runs inside each model's exact Python environment)
 # ---------------------------------------------------------------------------
 
+def extract_from_model(
+    run_dir: Path,
+    cfg: dict,
+    model,
+    device: torch.device,
+    checkpoint_path: Path | None = None,
+    num_workers: int = 4,
+    batch_size: int | None = None,
+    overwrite: bool = True,
+) -> bool:
+    """Extract schema_version=1 features.npy into run_dir using an already-loaded best.pt model."""
+    run_dir = Path(run_dir).resolve()
+    out_path = run_dir / "features.npy"
+    ckpt_path = Path(checkpoint_path) if checkpoint_path is not None else (run_dir / "best.pt")
+    if out_path.exists() and not overwrite:
+        return True
+
+    t0 = perf_counter()
+    model = model.to(device).eval()
+    loader = _build_test_loader(cfg, model.input_spec, num_workers, batch_size)
+    task = cfg["data"]["task"]
+    precision = cfg.get("precision", "bfloat16")
+    amp_dtype = torch.bfloat16 if precision == "bfloat16" else torch.float16
+
+    feats, logits, labels, ids = [], [], [], []
+    clip_feats, clip_attns, clip_ids, enc_means = [], [], [], []
+
+    with evaluation_rng(loader), torch.no_grad():
+        for batch in loader:
+            with torch.autocast(device.type, enabled=precision != "float32", dtype=amp_dtype):
+                out_batch = _forward_extract_batch(model, batch, task, device)
+            if any(
+                (not np.isfinite(item["feature"]).all()) or (not np.isfinite(item["logit"]).all())
+                for item in out_batch
+            ):
+                with torch.autocast(device.type, enabled=False):
+                    out_batch = _forward_extract_batch(model, batch, task, device)
+            for sample, item in zip(batch, out_batch):
+                feats.append(item["feature"])
+                logits.append(item["logit"])
+                labels.append(sample["label"])
+                ids.append(sample["id"])
+                if model.instance_level:
+                    clip_feats.append(item["clip_features"])
+                    clip_attns.append(item["clip_attention"])
+                    clip_ids.append(item["clip_ids"])
+                    enc_means.append(item["encoder_mean"])
+
+    features_arr = np.asarray(feats, dtype=np.float32)
+    logits_arr = np.asarray(logits, dtype=np.float32)
+    if logits_arr.ndim == 1:
+        logits_arr = logits_arr[:, None]
+    labels_arr = np.asarray(labels)
+    ids_arr = np.asarray(ids)
+    if len(ids_arr) != len(loader.dataset):
+        raise AssertionError(f"Expected {len(loader.dataset)} test samples, got {len(ids_arr)}")
+    if not np.isfinite(features_arr).all() or not np.isfinite(logits_arr).all():
+        raise FloatingPointError("Nonfinite features or logits after fp32 fallback")
+
+    metrics, preds, probs = metrics_for(task, labels_arr, logits_arr, int(cfg["data"]["num_class"]))
+    head_w, head_b = _head_params(model)
+    route_name = run_dir.parents[1].name if run_dir.parent.name in ("mental", "ordinary") else run_dir.parent.name
+    task_name = str(cfg.get("task_name") or run_dir.name)
+
+    payload = dict(
+        features=features_arr,
+        logits=logits_arr,
+        probs=None if probs is None else np.asarray(probs, dtype=np.float32),
+        preds=np.asarray(preds),
+        labels=labels_arr,
+        ids=ids_arr,
+        head_weight=head_w,
+        head_bias=head_b,
+        meta=dict(
+            schema_version=SCHEMA_VERSION,
+            model_id=cfg["model"]["id"],
+            model_kind=cfg["model"]["kind"],
+            route=route_name,
+            task_name=task_name,
+            task_type=task,
+            modality=model.input_spec["modality"],
+            split="test",
+            level="instance" if model.instance_level else "clip",
+            pooling=(cfg["model"].get("instance_aggregator") or {}).get("pooling", "none"),
+            num_samples=int(len(ids_arr)),
+            feature_dim=int(features_arr.shape[-1]),
+            num_class=int(cfg["data"]["num_class"]),
+            checkpoint=str(ckpt_path),
+            metrics={k: float(v) if isinstance(v, (int, float, np.floating)) else v for k, v in metrics.items()},
+        ),
+    )
+    if model.instance_level:
+        payload.update(
+            clip_features=clip_feats,
+            clip_attention=clip_attns,
+            clip_ids=clip_ids,
+            encoder_mean_features=np.asarray(enc_means, dtype=np.float32),
+        )
+    _atomic_save_npy(out_path, payload)
+    check = _verify_against_metrics_json(run_dir, metrics, len(ids_arr))
+    dt = perf_counter() - t0
+    print(
+        f"[OK] {device} | {cfg['model']['id']}/{route_name}/{task_name} "
+        f"| N={len(ids_arr)} D={features_arr.shape[-1]} level={payload['meta']['level']} "
+        f"| {check} | {dt:.1f}s",
+        flush=True,
+    )
+    return True
+
+
 def run_worker(config_path: Path, run_dirs: list[Path], device_str: str,
                num_workers: int, batch_size: int | None, overwrite: bool):
     from BASELINES.build_model import build_model

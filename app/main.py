@@ -303,6 +303,27 @@ def process_main(rank, fname, world_size, devices, local_rank=None, overrides=No
         if dist.is_available() and dist.is_initialized():
             dist.destroy_process_group()
 
+        # Default post-training test feature extraction on rank 0 (opt-out: --set meta.extract_features=false)
+        if rank == 0 and params.get("app") in ("finetune_a", "finetune_v", "finetune_va"):
+            meta_cfg = params.get("meta") or {}
+            if meta_cfg.get("extract_features", True):
+                run_dir = Path(params["folder"])
+                if (run_dir / "best.pt").is_file():
+                    import gc
+                    import torch
+                    from app.extract_features import extract_single_run
+
+                    gc.collect()
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                    dev = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+                    nw = int((params.get("data") or {}).get("num_workers", 4))
+                    logger.info("Extracting test features from best.pt -> %s", run_dir / "features.npy")
+                    try:
+                        extract_single_run(run_dir, device=dev, num_workers=nw, batch_size=None, overwrite=True)
+                    except Exception:
+                        logger.exception("Post-training feature extraction failed for %s (best.pt preserved)", run_dir)
+
 
 if __name__ == "__main__":
     args = parser.parse_args()
