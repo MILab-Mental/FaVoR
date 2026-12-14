@@ -66,6 +66,9 @@ def _resolve_favor_row_csv(row_model: str, row_route: str, task: str) -> Path | 
         return p if p.is_file() else None
 
     if "FaVoR（V）" in row_model:
+        p_new = FAVORS_ROOT / "finetune/video/formal_3ep_lr15e6" / task / "logs/eval_best_predict.csv"
+        if p_new.is_file():
+            return p_new
         exp = "instance-sentences8" if is_mental else (
             "FaVoR-112px-48f-8fps-e5-layer-weighted" if t_type == "regression" else "FaVoR-112px-48f-8fps-e5"
         )
@@ -151,6 +154,12 @@ def sync_favor_csv() -> int:
         if len(row) < 3:
             continue
         rmodel, rroute = row[0].strip(), row[1].strip()
+        if "FaVoR（A）" in rmodel and rroute != "formal_3ep_lr5e6":
+            row[1] = "formal_3ep_lr5e6"
+            rroute = row[1]
+        elif "FaVoR（V）" in rmodel and rroute != "formal_3ep_lr15e6":
+            row[1] = "formal_3ep_lr15e6"
+            rroute = row[1]
         for c_idx, col in enumerate(header[2:], 2):
             task = col.strip()
             p = _resolve_favor_row_csv(rmodel, rroute, task)

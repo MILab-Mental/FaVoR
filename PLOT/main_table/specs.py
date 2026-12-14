@@ -284,6 +284,9 @@ def resolve_prediction(model: ModelSpec, task: TaskSpec) -> Optional[ResolvedPre
         return ResolvedPred(p, route_note=exp) if p.is_file() else None
 
     if model.key == "favor_v":
+        p_new = FAVORS_ROOT / "finetune/video/formal_3ep_lr15e6" / task.name / "logs/eval_best_predict.csv"
+        if p_new.is_file():
+            return ResolvedPred(p_new, route_note="formal_3ep_lr15e6")
         if task.scope == "mental":
             exp = "instance-sentences8"
         elif task.task_type == "regression":
