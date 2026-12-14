@@ -1,7 +1,7 @@
 """Extract test-set features, MIL attention, and predictions for visualization.
 
 Saves one atomic ``features.npy`` per finetuned run under
-``OUTPUT/baselines/finetune/<model>/<route>/<scope>/<task>/features.npy``.
+``OUTPUT/baselines/finetune/<model>/<route>/<task>/features.npy``.
 
 Schema of ``np.load(path, allow_pickle=True).item()``:
   Common fields (both clip-level and instance-level tasks):
@@ -387,12 +387,19 @@ def run_worker(config_path: Path, run_dirs: list[Path], device_str: str,
     cached_encoder = None
     failures = 0
 
+    leaf_to_task = {k.split("/", 1)[-1]: k for k in task_catalog()}
+
     for run_dir in run_dirs:
         out_path = run_dir / "features.npy"
         ckpt_path = run_dir / "best.pt"
-        task_name = f"{run_dir.parent.name}/{run_dir.name}"
+        if run_dir.parent.name in ("mental", "ordinary"):
+            task_name = f"{run_dir.parent.name}/{run_dir.name}"
+            route_name = run_dir.parents[1].name
+        else:
+            task_name = leaf_to_task.get(run_dir.name, run_dir.name)
+            route_name = run_dir.parent.name
         if out_path.exists() and not overwrite:
-            print(f"[SKIP] {base_cfg['model']['id']}/{run_dir.parents[1].name}/{task_name}", flush=True)
+            print(f"[SKIP] {base_cfg['model']['id']}/{route_name}/{task_name}", flush=True)
             continue
         if not ckpt_path.exists():
             print(f"[MISS] {ckpt_path}", flush=True)
@@ -484,7 +491,7 @@ def run_worker(config_path: Path, run_dirs: list[Path], device_str: str,
                     schema_version=SCHEMA_VERSION,
                     model_id=cfg["model"]["id"],
                     model_kind=cfg["model"]["kind"],
-                    route=run_dir.parents[1].name,
+                    route=route_name,
                     task_name=task_name,
                     task_type=task,
                     modality=model.input_spec["modality"],
@@ -510,7 +517,7 @@ def run_worker(config_path: Path, run_dirs: list[Path], device_str: str,
             check = _verify_against_metrics_json(run_dir, metrics, len(ids_arr))
             dt = perf_counter() - t0
             print(
-                f"[OK] {device_str} | {cfg['model']['id']}/{run_dir.parents[1].name}/{task_name} "
+                f"[OK] {device_str} | {cfg['model']['id']}/{route_name}/{task_name} "
                 f"| N={len(ids_arr)} D={features_arr.shape[-1]} level={payload['meta']['level']} "
                 f"| {check} | {dt:.1f}s",
                 flush=True,
@@ -520,7 +527,7 @@ def run_worker(config_path: Path, run_dirs: list[Path], device_str: str,
         except Exception as exc:
             failures += 1
             print(
-                f"[FAIL] {device_str} | {base_cfg['model']['id']}/{run_dir.parents[1].name}/{task_name} "
+                f"[FAIL] {device_str} | {base_cfg['model']['id']}/{route_name}/{task_name} "
                 f"| {type(exc).__name__}: {exc}",
                 flush=True,
             )
@@ -575,6 +582,7 @@ def discover_jobs(
         cfg_map[(mid, route)] = (cfg_file, cfg.get("python", sys.executable), cfg["model"]["kind"])
 
     core28 = _core_28_tasks()
+    leaf_to_task = {k.split("/", 1)[-1]: k for k in task_catalog()}
     grouped = defaultdict(list)  # (mid, route, tier) -> [run_dir]
     skipped = 0
 
@@ -582,10 +590,10 @@ def discover_jobs(
         root = FINETUNE_ROOT / mid / route
         if not root.is_dir():
             continue
-        for ckpt in sorted(root.glob("*/*/best.pt")):
+        for ckpt in sorted(root.glob("*/best.pt")):
             run_dir = ckpt.parent
-            tname = f"{run_dir.parent.name}/{run_dir.name}"
-            if task_filter and tname not in task_filter:
+            tname = leaf_to_task.get(run_dir.name, run_dir.name)
+            if task_filter and tname not in task_filter and run_dir.name not in task_filter:
                 continue
             if scope == "core28" and tname not in core28:
                 continue
@@ -605,7 +613,7 @@ def discover_jobs(
     ):
         cfg_file, py_bin, kind = cfg_map[(mid, route)]
         # Put mental (heavier) before ordinary inside each model
-        dirs.sort(key=lambda d: (0 if d.parent.name == "mental" else 1, d.name))
+        dirs.sort(key=lambda d: (0 if leaf_to_task.get(d.name, "").startswith("mental/") else 1, d.name))
         for start in range(0, len(dirs), chunk_size):
             jobs.append((cfg_file, py_bin, mid, route, dirs[start:start + chunk_size]))
     return jobs, skipped

@@ -58,7 +58,7 @@ def task_config(base, name, modality, test=False):
     cfg['data']['cohort'] = 'paired' if paired or modality!='audio' else 'modality'
     cfg['task_name'] = name
     route='direct' if not cfg['model'].get('encoder_checkpoint') else ('scratch-pretrained' if cfg['model']['kind'] in ('audiomae','leavjepa','avsiam_large','socialmae') else 'continued-pretrained')
-    cfg['experiment'] = route+'/'+name
+    cfg['experiment'] = route+'/'+name.split('/', 1)[-1]
     cfg['no_save'] = test
     if test:
         cfg['data'].update(limit=4, batch_size=1, num_workers=0)

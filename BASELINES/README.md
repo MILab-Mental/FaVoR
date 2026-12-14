@@ -112,7 +112,7 @@ python -m BASELINES.run --stage finetune --models wavlm-large --evaluate test \
 
 临床 Mental 微调首次为整份临床清单生成 `OUTPUT/baselines/mental-precheck.json`。38 个任务、双卡进程和后续测试共用这份媒体检查结果，各任务仍使用自己的标签和划分。可提前运行 `python -m BASELINES.common.mental_precheck`。CSV 或媒体根目录改变后会自动重查；原地替换媒体后可加 `--refresh` 重建。
 
-正式运行生成 `config.yaml`、`train.log`、`metrics.json` 和下列检查点。Mental 的 `infer.csv` 每轮记录测试集逐录制预测，通过 `epoch` 列区分轮次。需要额外导出最终评估预测时才生成 `predictions.csv`。目录名如 `finetune/wavlm-large/direct/mental/DSM-Depression/`，迁移路线使用 `scratch-pretrained` 或 `continued-pretrained`。
+正式运行生成 `config.yaml`、`train.log`、`metrics.json` 和下列检查点。Mental 的 `infer.csv` 每轮记录测试集逐录制预测，通过 `epoch` 列区分轮次。需要额外导出最终评估预测时才生成 `predictions.csv`。目录名如 `finetune/wavlm-large/direct/DSM-Depression/`，迁移路线使用 `scratch-pretrained` 或 `continued-pretrained`。
 
 - **预训练每轮保留 `epoch-0001.pt`、`epoch-0002.pt` 等权重**。每份包含该轮模型和可迁移编码器。`latest.pt` 每轮更新，另保留优化器、调度器和随机状态等续训信息。
 - **预训练 `step_loss.csv` 每次优化器更新一行**。字段为 `epoch,step,loss`，loss 按各 rank 和各 micro-batch 的样本数加权。每 100 步和每轮结束时写入，续训时保留截至已恢复步数的记录。

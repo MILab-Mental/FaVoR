@@ -555,14 +555,13 @@ def baseline_run_cells(root, task_catalog, models, tasks):
     """Collect test triplets and incomplete runs from the training outputs."""
     cells = {}
     finetune = root / 'finetune'
-    for folder in finetune.glob('*/*/*/*'):
-        model, route, scope, task = folder.relative_to(finetune).parts
+    for folder in finetune.glob('*/*/*'):
+        model, route, task = folder.relative_to(finetune).parts
         key = (model, route)
         if key not in models or task not in tasks:
             continue
         info = task_catalog[task]
-        expected_scope = 'mental' if info['scope'] == 'mental' else 'ordinary'
-        if scope != expected_scope or models[key].lower() not in info['modalities'].split('|'):
+        if models[key].lower() not in info['modalities'].split('|'):
             continue
         path = folder / 'metrics.json'
         if not any((folder / name).is_file() for name in ('metrics.json', 'config.yaml', 'train.log')):

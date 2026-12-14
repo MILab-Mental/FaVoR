@@ -248,7 +248,9 @@ class ResolvedPred:
 def resolve_prediction(model: ModelSpec, task: TaskSpec) -> Optional[ResolvedPred]:
     """Locate the test-set per-sample prediction CSV for (model, task)."""
     if model.source == "baseline":
-        td = BASELINES_FT / model.bl_dir / model.bl_route / task.scope / task.name
+        td = BASELINES_FT / model.bl_dir / model.bl_route / task.name
+        if not td.is_dir():
+            td = BASELINES_FT / model.bl_dir / model.bl_route / task.scope / task.name
         if not td.is_dir():
             return None
         # Prefer infer.csv; fallback to predictions.csv or app-trained logs/eval_best_predict.csv

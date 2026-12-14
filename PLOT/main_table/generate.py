@@ -87,7 +87,9 @@ def verify_against_metrics_json(task_names: list[str]) -> int:
             resolved = resolve_prediction(model, task)
             if resolved is None:
                 continue
-            mf = BASELINES_FT / model.bl_dir / model.bl_route / task.scope / task.name / "metrics.json"
+            mf = BASELINES_FT / model.bl_dir / model.bl_route / task.name / "metrics.json"
+            if not mf.is_file():
+                mf = BASELINES_FT / model.bl_dir / model.bl_route / task.scope / task.name / "metrics.json"
             if not mf.is_file():
                 continue
             saved = (json.loads(mf.read_text(encoding="utf-8")).get("evaluations") or {}).get("test", {}).get("metrics")

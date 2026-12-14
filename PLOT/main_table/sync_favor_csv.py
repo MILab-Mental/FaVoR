@@ -62,7 +62,7 @@ def _resolve_favor_row_csv(row_model: str, row_route: str, task: str) -> Path | 
         return p if p.is_file() else None
 
     if "emotion2vec" in row_model:
-        p = BASELINES_FT / "emotion2vec-plus-large/direct" / scope / task / "logs/eval_best_predict.csv"
+        p = BASELINES_FT / "emotion2vec-plus-large/direct" / task / "logs/eval_best_predict.csv"
         return p if p.is_file() else None
 
     if "FaVoR（V）" in row_model:
@@ -76,7 +76,7 @@ def _resolve_favor_row_csv(row_model: str, row_route: str, task: str) -> Path | 
         return p if p.is_file() else None
 
     if "V-JEPA 2" in row_model:
-        p = BASELINES_FT / "vjepa2-vit-large/direct" / scope / task / "logs/eval_best_predict.csv"
+        p = BASELINES_FT / "vjepa2-vit-large/direct" / task / "logs/eval_best_predict.csv"
         return p if p.is_file() else None
 
     if "FaVoR（VA）" in row_model:
