@@ -494,6 +494,61 @@ def draw_fig2_panel_a(cv):
     ax.text(712, lbl_y, "Clinical risk", ha="center", va="center", fontsize=5.15, color=PAL["ink"], zorder=5)
 
 
+# ----------------------------------------------------------------------------- Fig. 2a (wide dual-branch)
+def draw_fig2_panel_a_wide(cv):
+    """Fig. 2a: Full-width dual-branch downstream evaluation workflow (15 public + 13 clinical MIL tasks)."""
+    ax = cv.box(213, 18, 1953, 356)
+    ax.text(870, 6, "Downstream Evaluation Workflow: 15 Public Affective Benchmarks & 13 Clinical MIL Tasks",
+            ha="center", va="center", fontsize=6.1, weight="bold", color=PAL["ink"], zorder=4)
+
+    _real_face_stack(ax, 54, 42, 114, 96, clip_idx=0, n=3, attention=True, z=3)
+    ax.text(111, 152, "Video (8 FPS)", ha="center", va="center", fontsize=5.1, color=PAL["ink"], zorder=4)
+
+    _real_spec(ax, 38, 204, 146, 74, clip_idx=0, vad=True, z=3)
+    ax.text(111, 296, "Audio (16 kHz)", ha="center", va="center", fontsize=5.1, color=PAL["ink"], zorder=4)
+
+    _arrow(ax, 196, 90, 272, 90, lw=1.1)
+    _arrow(ax, 196, 240, 272, 240, lw=1.1)
+
+    _trapezoid_net(ax, 278, 40, 206, 100, fc=PAL["blue_t"], node_c1=PAL["steel"], node_c2=PAL["sky"],
+                   label="FaVoR-V (ViT-L)", fs=5.6, taper=0.14, direction="right", z=3)
+    _trapezoid_net(ax, 278, 192, 206, 100, fc=PAL["amber_t"], node_c1=PAL["orange"], node_c2=U["peach_mid"],
+                   label="FaVoR-A (Large)", fs=5.6, taper=0.14, direction="right", z=3)
+
+    _arrow(ax, 492, 90, 558, 90, lw=1.1)
+    _arrow(ax, 492, 240, 558, 240, lw=1.1)
+    _token_bar(ax, 566, 46, 28, 92, 6, PAL["blue_t"], "#333333", lw=0.45, z=4)
+    _token_bar(ax, 566, 196, 28, 92, 6, PAL["amber_t"], "#333333", lw=0.45, z=4)
+
+    _arrow(ax, 602, 166, 672, 166, lw=1.15)
+    _trapezoid_net(ax, 678, 58, 160, 216, fc=PAL["peach"], node_c1=PAL["coral"], node_c2=PAL["orchid"],
+                   label="", taper=0.12, direction="right", z=3)
+    ax.text(758, 166, "Bidirectional\nV–A Fusion", ha="center", va="center", fontsize=5.8, color=PAL["ink"], linespacing=1.18, zorder=5)
+
+    _arrow(ax, 846, 166, 912, 166, lw=1.15)
+    _token_bar(ax, 920, 70, 32, 192, 8, U["rose_tint"], "#333333", lw=0.45, z=4)
+
+    _arrow(ax, 960, 136, 1068, 98, color=PAL["steel"], lw=1.15)
+    _arrow(ax, 960, 196, 1068, 236, color=PAL["coral"], lw=1.15)
+
+    _rbox(ax, 1076, 60, 182, 76, PAL["blue_t"], "none", r=6, lw=0.0, z=3)
+    ax.text(1167, 98, "Linear Head", ha="center", va="center", fontsize=5.6, color=PAL["ink"], zorder=4)
+
+    _rbox(ax, 1076, 198, 182, 76, PAL["lav_t"], "none", r=6, lw=0.0, z=3)
+    ax.text(1167, 236, "MIL Head (×8)", ha="center", va="center", fontsize=5.6, color=PAL["ink"], zorder=4)
+
+    _arrow(ax, 1264, 98, 1344, 98, color=PAL["steel"], lw=1.15)
+    _arrow(ax, 1264, 236, 1344, 236, color=PAL["coral"], lw=1.15)
+
+    _circumplex_plot(ax, 1418, 98, 108, 92, z=3, compact=True)
+    ax.text(1576, 98, "Affective benchmarks\n(15 public tasks)", ha="center", va="center",
+            fontsize=5.3, color=PAL["ink"], linespacing=1.22, zorder=4)
+
+    _risk_bars(ax, 1356, 186, 122, 100, z=3, compact=True)
+    ax.text(1576, 236, "Clinical screening\n(13 mental tasks)", ha="center", va="center",
+            fontsize=5.3, color=PAL["ink"], linespacing=1.22, zorder=4)
+
+
 # ----------------------------------------------------------------------------- Fig. 3a
 def draw_fig3_panel_a(cv):
     """Fig. 3a: Pure MARS Fig. 3a style with real RAVDESS video stack + real spectrogram."""

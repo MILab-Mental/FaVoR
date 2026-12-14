@@ -205,8 +205,39 @@ def _ci_box(boot: dict, task: str, model: str, metric: str, scale: float, dec: i
     return rf"{{\tiny [{md['ci_lo']*scale:.{dec}f}, {md['ci_hi']*scale:.{dec}f}]}}"
 
 
+def _best_group_baseline(boot: dict, tasks: list[str], metric: str, higher: bool) -> tuple[str, str]:
+    cands = []
+    for m in MODELS:
+        if m.is_ours:
+            continue
+        vals = [boot[t][m.key]["metrics"][metric]["point"] for t in tasks if m.key in boot[t]]
+        if len(vals) != len(tasks):
+            continue
+        v = float(np.mean(vals))
+        cands.append((v if higher else -v, m.key, BASE_SHORT.get(m.key, m.display)))
+    cands.sort(reverse=True)
+    return cands[0][1], cands[0][2]
+
+
+def _render_mean_row(boot: dict, label: str, tasks: list[str], triplet: list[tuple], sel_metric: str, sel_higher: bool) -> str:
+    bkey, bname = _best_group_baseline(boot, tasks, sel_metric, sel_higher)
+    va_pts, bs_pts = [], []
+    for mkey, scale, dec, higher in triplet:
+        va_v = float(np.mean([_pt(boot, t, "favor_va", mkey, scale) for t in tasks]))
+        bs_v = float(np.mean([_pt(boot, t, bkey, mkey, scale) for t in tasks]))
+        va_s = f"{va_v:.{dec}f}"
+        bs_s = f"{bs_v:.{dec}f}"
+        if (va_v >= bs_v) if higher else (va_v <= bs_v):
+            va_s = rf"\textbf{{{va_s}}}"
+        else:
+            bs_s = rf"\textbf{{{bs_s}}}"
+        va_pts.append(va_s)
+        bs_pts.append(bs_s)
+    return rf"\textbf{{{label}}} & --- & {' & '.join(va_pts)} & \textit{{{bname}}} & {' & '.join(bs_pts)} \\"
+
+
 def render_table2(boot: dict, n_train: dict[str, int]) -> list[str]:
-    """Render 3-metric Table 2 with 95% CIs below point estimates (Quantitative comparison style)."""
+    """Render 3-metric Table 2 with 95% CIs below point estimates and single-model group mean summaries."""
     flags: list[str] = []
     lines = [
         r"\begin{table*}[p]",
@@ -214,16 +245,16 @@ def render_table2(boot: dict, n_train: dict[str, int]) -> list[str]:
         (
             r"\caption{\textbf{Three-metric benchmark performance of \favorVA{} versus the strongest competing baseline across all \nCoreTasks{} core tasks (\nClinicalTasks{} clinical mental health tasks and \nPublicTasks{} public affective and mental health benchmarks).} "
             r"For each task, the first row reports point estimates across three canonical metrics (Acc, F1, and AUROC for classification; AP, F1, and AUROC for open-set multi-label recognition; MAE, RMSE, and $R^2$ for regression) and the second row reports 95\% confidence intervals (CIs) from 1,000 bootstrap replicates. "
-            r"The strongest competing baseline among \nBaselines{} evaluated models is selected by Macro-F1 (classification and multi-label) or MAE (regression); complete \nModels{}-model tables appear in Supplementary Section~\ref{sec:supp-full-results}. "
+            r"Per-task rows compare \favorVA{} against the highest-scoring individual model among all \nBaselines{} competing baselines on that task (selected by Macro-F1 for classification/multi-label or MAE for regression; spanning 10 distinct models across Panel~A), whereas summary mean rows compare \favorVA{} against the strongest single competing baseline averaged across the entire task group; complete \nModels{}-model tables appear in Supplementary Section~\ref{sec:supp-full-results}. "
             r"Columns $n_{\text{tr}}/n_{\text{ev}}$ report training and evaluation counts (reading sessions for Panel~A; utterance clips for Panel~B). "
-            r"Better scores per metric between \favorVA{} and the strongest baseline are in \textbf{bold}. "
+            r"Better scores per metric between \favorVA{} and the competing baseline are in \textbf{bold}. "
             r"Two-sided paired bootstrap significance against \favorVA{}: $^*$ $P<0.05$, $^{**}$ $P<0.01$, $^{***}$ $P<0.001$, NS $P\ge 0.05$. "
             r"Abbreviations: CAV-MAE S++, CAV-MAE Scale++; DA, continued domain adaptation; DA-S, from-scratch domain adaptation.}"
         ),
         r"\label{tab:main_results_summary}",
         r"\scriptsize",
         r"\setlength{\tabcolsep}{3.4pt}",
-        r"\renewcommand{\arraystretch}{0.95}",
+        r"\renewcommand{\arraystretch}{0.93}",
         r"\sbox0{%",
         r"\begin{tabular}{@{}lr lll l lll@{}}",
         r"\toprule",
@@ -237,14 +268,22 @@ def render_table2(boot: dict, n_train: dict[str, int]) -> list[str]:
     gaps = {4, 7}
     for idx, (tid, label) in enumerate(TABLE2_TASKS):
         if idx == 13:
+            lines.append(r"\cmidrule(lr){1-9}")
+            lines.append(_render_mean_row(boot, "Clinical 13-Task Mean", CLIN13, TABLE2_TRIPLETS["classification"], "f1_macro", True))
             lines.append(r"\midrule")
             lines.append(r"\multicolumn{9}{@{}l}{\textit{\textbf{Panel B: Public Affective \& Mental Health Benchmarks (15 Core Tasks)}}} \\")
         elif idx == 20:
+            lines.append(r"\cmidrule(lr){1-9}")
+            lines.append(_render_mean_row(boot, "Emotion 7-Task Mean", EMO7, TABLE2_TRIPLETS["classification"], "f1_macro", True))
             lines.append(r"\cmidrule(lr){1-9}")
             lines.append(r"\textit{Open-Set Multi-Label} & & \textbf{AP (\%)$\uparrow$} & \textbf{F1 (\%)$\uparrow$} & \textbf{AUROC$\uparrow$} & \textbf{Model} & \textbf{AP (\%)$\uparrow$} & \textbf{F1 (\%)$\uparrow$} & \textbf{AUROC$\uparrow$} \\")
         elif idx == 21:
             lines.append(r"\cmidrule(lr){1-9}")
             lines.append(r"\textit{Continuous Regression} & & \textbf{MAE$\downarrow$} & \textbf{RMSE$\downarrow$} & \textbf{$R^2\uparrow$} & \textbf{Model} & \textbf{MAE$\downarrow$} & \textbf{RMSE$\downarrow$} & \textbf{$R^2\uparrow$} \\")
+        elif idx == 27:
+            lines.append(r"\cmidrule(lr){1-9}")
+            lines.append(_render_mean_row(boot, "Affective 6-Task Mean", REG6, TABLE2_TRIPLETS["regression"], "mae", False))
+            lines.append(r"\addlinespace[2pt]")
         elif idx in gaps:
             lines.append(r"\addlinespace[2pt]")
 

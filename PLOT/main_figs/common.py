@@ -407,7 +407,7 @@ def _split_csv(task: str) -> Path:
 
 
 def test_sizes() -> dict[str, int]:
-    """Number of evaluation units (sessions for clinical _LV.csv, clips for _SV.csv) per task."""
+    """Number of evaluated units (sessions for clinical, clips for public) matching results_bootstrap.json."""
     def compute():
         import pandas as pd
         from datasets.common.instances import sentence_identity
@@ -426,8 +426,15 @@ def test_sizes() -> dict[str, int]:
                         out[t] = len({sentence_identity(str(p))[0] for p in sub})
                     else:
                         out[t] = int((df[col] == 1).sum())
+        # Prefer actual evaluated n_samples from results_bootstrap.json so figures & tables agree identically
+        boot_path = ROOT / "OUTPUT/figs/主表/results_bootstrap.json"
+        if boot_path.is_file():
+            boot = json.loads(boot_path.read_text(encoding="utf-8"))
+            for t, tdict in boot.items():
+                if isinstance(tdict, dict) and "favor_va" in tdict and "n_samples" in tdict["favor_va"]:
+                    out[t] = int(tdict["favor_va"]["n_samples"])
         return out
-    return _cached("test_sizes_v2", compute)
+    return _cached("test_sizes_v3", compute)
 
 
 DOMAIN = {"1": "General", "2": "Emotion", "3": "Mental health"}

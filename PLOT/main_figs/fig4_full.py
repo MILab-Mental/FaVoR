@@ -1,16 +1,15 @@
-"""Fig. 4 (Full) - Pure MARS / Nature Medicine unified aesthetic:
-  a: 35-model cross-domain overall performance (stacked bar, STACK_COLORS)
-  b: Participant-level behavioral effect sizes (MARS grouped vertical bars + 95% CI)
-  c: Exact 2^4 modality Shapley AUROC decomposition (MARS vertical stacked bars, matching Panel a)
-  d: Paired Passage 1 -> 2 vocal constriction + MARS grey ICC header strip & P brackets
-  e: Chronological 8-clip reading trajectory (MARS clean 4-sided framed multi-curve plot)
+"""Fig. 4 (Full) - Cohesive Cohort-Level Behavioral Interpretability:
+  a: 4-query anatomical spatial attention disentanglement across expressions (real RAVDESS faces)
+  b: Participant-level behavioral effect sizes (|Cohen's d| + 95% CI)
+  c: Exact 2^4 modality Shapley AUROC decomposition
+  d: Paired Passage 1 -> 2 vocal constriction + grey ICC header strip & P brackets
+  e: Chronological 8-clip reading trajectory (warmup vs. fatigue)
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.legend_handler import HandlerPatch
 from matplotlib.patches import Rectangle
 import numpy as np
@@ -21,32 +20,7 @@ import common as C
 ROOT = Path(__file__).resolve().parents[2]
 INTERP_DIR = ROOT / "OUTPUT/interpretability"
 
-EMOTION_CLS = [t for t, m in C.TASKS.items()
-               if m["dataset"].startswith("2_") and "v" in m["modalities"].split("|")
-               and m["task_type"] == "classification"]
-SEGMENTS = [("MH-ACC", C.CORE, C.ACC, 1), ("MH-F1", C.CORE, C.F1, 1),
-            ("MH-AUC", C.CORE, C.AUC, 100), ("Emo-ACC", EMOTION_CLS, C.ACC, 1),
-            ("Emo-F1", EMOTION_CLS, C.F1, 1), ("Emo-AUC", EMOTION_CLS, C.AUC, 100)]
-
-MODELS_35 = list(C.MODELS_35_FULL)
-
-SHORT_35 = {
-    "AudioMAE Large (Domain Adaption from Scratch)": "AudioMAE-L (DA-S)",
-    "WavJEPA (Domain Adaption)": "WavJEPA (DA)",
-    "EAT (Domain Adaption)": "EAT (DA)",
-    "VideoMAE (Domain Adaption)": "VideoMAE (DA)",
-    "MaskFeat (Domain Adaption)": "MaskFeat (DA)",
-    "CAV-MAE Scale++": "CAV-MAE S++",
-    "CAV-MAE Scale++ (Domain Adaption)": "CAV-MAE (DA)",
-    "AVSiam Large (Domain Adaption from Scratch)": "AVSiam-L (DA-S)",
-    "LeAVJEPA (Domain Adaption from Scratch)": "LeAVJEPA (DA-S)",
-    "Social-MAE (Domain Adaption from Scratch)": "Social-MAE (DA-S)",
-    "FaVoR (A)": "FaVoR-A",
-    "FaVoR (V)": "FaVoR-V",
-    "FaVoR (VA)": "FaVoR-VA",
-}
-
-# Strictly imported from common.py unified Fig. 1b spectrum
+# Strictly imported from common.py unified Fig. 1b spectrum (kept exported for supp_figs.py)
 GRP_COLORS = C.GRP_COLORS
 SHAP_COLORS = C.SHAP_COLORS
 ATTN_CMAP = C.ATTN_CMAP
@@ -82,79 +56,95 @@ def _swatch_legend(fig_or_ax, items, ncol=4, fontsize=5.6, **kw):
     )
 
 
+def _draw_panel_a_spatial_queries(cv, summary: dict):
+    """Panel a: 2x4 real RAVDESS expressive faces + live FaVoR-VA 4-query spatial attention."""
+    demo = np.load(INTERP_DIR / "open_demo_assets.npz", allow_pickle=False)
+    qc = summary["cohort_qc"]
+    reg = summary["spatial_attention"]["Overall Disorder"]["regional_mass"]
+
+    cv.text(1004, 24, "Anatomical disentanglement of FaVoR-VA spatial queries across expressions",
+            fontsize=6.2, weight="bold", color="#1A1A1A", zorder=3)
+
+    cell = 228
+    gap = 18
+    x_start = 102
+    y_top, y_bot = 52, 52 + cell + gap
+
+    for i in range(4):
+        name = str(demo["names"][i])
+        img = demo["peak_frames"][i]
+        sp = demo["attn_4x7x7"][i]
+        x0 = x_start + i * (cell + gap)
+
+        ax_top = cv.ax(x0, y_top, x0 + cell, y_top + cell)
+        ax_top.imshow(img)
+        ax_top.axis("off")
+        if i == 0:
+            ax_top.text(0.05, 0.06, "Raw face", transform=ax_top.transAxes, fontsize=5.0,
+                        color="white", fontweight="bold", ha="left", va="bottom",
+                        bbox=dict(boxstyle="square,pad=0.16", fc="#222222", ec="none", alpha=0.68))
+
+        ax_bot = cv.ax(x0, y_bot, x0 + cell, y_bot + cell)
+        ax_bot.imshow(img)
+        q1 = sp[0] / max(float(sp[0].max()), 1e-5)
+        q2 = sp[1] / max(float(sp[1].max()), 1e-5)
+        q3 = sp[2] / max(float(sp[2].max()), 1e-5)
+        c_q1 = np.array(C.to_rgb(C.C1), dtype=np.float32)
+        c_q2 = np.array(C.to_rgb(C.C0), dtype=np.float32)
+        c_q3 = np.array(C.to_rgb(C.C3), dtype=np.float32)
+        w_sum = np.maximum(q1 + q2 + q3, 1e-5)
+        ov = np.zeros((7, 7, 4), dtype=np.float32)
+        for ch in range(3):
+            ov[..., ch] = np.clip((q1 * c_q1[ch] + q2 * c_q2[ch] + q3 * c_q3[ch]) / w_sum, 0, 1)
+        ov[..., 3] = np.clip(np.maximum.reduce([q1, q2, q3]) * 0.64, 0, 0.66)
+        ax_bot.imshow(ov, interpolation="bicubic", extent=(0, 224, 224, 0))
+        ax_bot.axis("off")
+        if i == 0:
+            ax_bot.text(0.05, 0.06, "4-query attn.", transform=ax_bot.transAxes, fontsize=5.0,
+                        color="white", fontweight="bold", ha="left", va="bottom",
+                        bbox=dict(boxstyle="square,pad=0.16", fc="#222222", ec="none", alpha=0.68))
+        cv.text(x0 + cell / 2, y_bot + cell + 24, name, fontsize=5.6, weight="normal", color="#1A1A1A")
+
+    # Clean right-side specialization summary card spanning x: 1102..1906
+    lx0, ly0, lx1, ly1 = x_start + 4 * cell + 3 * gap + 34, y_top, 1906, y_bot + cell
+    cv.px.add_patch(
+        Rectangle((lx0, ly0), lx1 - lx0, ly1 - ly0, fc="#4D545A", ec="none", zorder=1)
+    )
+    leg_items = [
+        (C.C1, f"Q1  Upper face / brow mass ({reg['Q1']['upper']*100:.0f}%)"),
+        (C.C0, f"Q2  Mid-face / periorbital mass ({reg['Q2']['center']*100:.0f}%)"),
+        (C.C3, f"Q3  Lower face / mouth mass ({reg['Q3']['lower']*100:.0f}%)"),
+        (C.C2, f"Q4  Global / peripheral head posture ({reg['Q4']['border']*100:.0f}%)"),
+    ]
+    cv.px.text(lx0 + 34, ly0 + 44, "Cohort-level spatial query specialization (n = 17,530 clips)",
+               fontsize=5.55, fontweight="bold", color="white", ha="left", va="center", zorder=3)
+    for k, (col, txt) in enumerate(leg_items):
+        ry = ly0 + 106 + k * 60
+        cv.px.add_patch(Rectangle((lx0 + 34, ry - 14), 28, 28, fc=col, ec="none", zorder=3))
+        cv.px.text(lx0 + 78, ry, txt, fontsize=5.2, color="#F2F2F2", ha="left", va="center", zorder=3)
+    cv.px.plot([lx0 + 34, lx1 - 34], [ly0 + 332, ly0 + 332], color="#8A9298", lw=0.65, zorder=3)
+    cv.px.text(lx0 + 34, ly0 + 372, f"Mean squared off-diagonal query overlap: {qc['spatial_query_mean_offdiag_sq']:.3f}",
+               fontsize=5.1, color="#E8ECEF", ha="left", va="center", zorder=3)
+    cv.px.text(lx0 + 34, ly0 + 412, f"Zero-shot 68-point facial geometry correlation: r = {qc['face_geom_pred_r_mean']:.3f}",
+               fontsize=5.1, color="#E8ECEF", ha="left", va="center", zorder=3)
+    cv.px.text(lx0 + 34, ly0 + 448, "Representative open-source expressive frames: RAVDESS",
+               fontsize=4.8, style="italic", color="#CBD2D8", ha="left", va="center", zorder=3)
+
+
 def main():
     summary = json.loads((INTERP_DIR / "analysis_summary.json").read_text(encoding="utf-8"))
     ge = pd.read_csv(INTERP_DIR / "group_effects.csv")
 
-    # Pure white calm canvas (1920 x 2160, width=180mm) — 5 spacious MARS-native panels
-    cv = C.Canvas(1920, 2160, width_mm=180)
+    H = 1910
+    cv = C.Canvas(1920, H, width_mm=180)
     cv.label("a", 4, 4)
 
-    # =========================================================================
-    # Panel a: 35-Model Cross-Domain Stacked Bar (MARS Fig. 4 signature)
-    # =========================================================================
-    ax = cv.ax(102, 62, 1906, 594)
-    stack = np.array([[C.group_mean(m, tasks, i) * k / len(SEGMENTS) for _, tasks, i, k in SEGMENTS]
-                      for m in MODELS_35])
-    lo, hi, step = 0.0, 82.0, 20.0
-    for i, row in enumerate(stack):
-        if not np.isfinite(row).all():
-            continue
-        base = lo
-        is_favor = MODELS_35[i].startswith("FaVoR")
-        for j, v in enumerate(row):
-            ax.bar(i, v, 0.76, bottom=base, color=C.STACK_COLORS[j],
-                   ec="#1A1A1A" if is_favor else "#333333",
-                   lw=0.75 if is_favor else 0.45, zorder=2)
-            base += v
-        ax.text(i, base + 0.9, f"{base:.1f}", ha="center", va="bottom",
-                fontsize=4.2 if not is_favor else 4.7,
-                weight="bold" if is_favor else "normal",
-                color=C.UNI["coral_deep"] if is_favor else "#444444", zorder=4)
+    # Panel a: 4-query anatomical spatial attention disentanglement
+    _draw_panel_a_spatial_queries(cv, summary)
 
-    # Primary modality separators (Audio | Video | Audio-Visual)
-    for sep in (13.5, 25.5):
-        ax.axvline(sep, color="#777777", ls=(0, (3, 3)), lw=0.80, zorder=1)
-    # Subtle within-modality training-regime separators (Direct | DA | DA-S | FaVoR)
-    for sub_sep in (9.5, 11.5, 12.5, 22.5, 24.5, 29.5, 30.5, 33.5):
-        ax.axvline(sub_sep, color="#D4D4D4", ls=":", lw=0.55, zorder=1)
-
-    groups = [
-        (0, 13, "Audio (n = 14) · Direct → DA → DA-S → FaVoR", C.UNI["aqua_deep"]),
-        (14, 25, "Video (n = 12) · Direct → DA → FaVoR", C.UNI["peach_deep"]),
-        (26, 34, "AV (n = 9) · Direct → DA → DA-S → FaVoR", C.UNI["rose_deep"]),
-    ]
-    n_tot = len(MODELS_35)
-    ax_x0, ax_x1 = 102, 1906
-    for i0, i1, label, col in groups:
-        px0 = ax_x0 + (i0 - 0.1 + 0.6) / (n_tot + 0.2) * (ax_x1 - ax_x0)
-        px1 = ax_x0 + (i1 + 0.1 + 0.6) / (n_tot + 0.2) * (ax_x1 - ax_x0)
-        cv.text((px0 + px1) / 2, 34, label, fontsize=5.35, weight="bold", color=col, zorder=1)
-
-    ax.set(xlim=(-0.6, n_tot - 0.4), ylim=(lo, hi))
-    ax.set_ylabel("Overall performance (%)", fontsize=6.6, labelpad=4)
-    ax.set_yticks(np.arange(0, 81, step))
-    ax.tick_params(axis="y", labelsize=5.8, length=3.5, width=0.6)
-    ax.tick_params(axis="x", length=3.2, width=0.6)
-    labels = [C.short(m, SHORT_35) for m in MODELS_35]
-    ax.set_xticks(range(n_tot), labels, rotation=45, ha="right", rotation_mode="anchor", fontsize=5.2)
-    for tick, m in zip(ax.get_xticklabels(), MODELS_35):
-        if m.startswith("FaVoR"):
-            tick.set_fontweight("bold")
-            tick.set_color(C.UNI["coral_deep"])
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-
-    _swatch_legend(
-        cv.fig, list(zip([s[0] for s in SEGMENTS], C.STACK_COLORS)),
-        ncol=6, fontsize=5.8, loc="center", bbox_to_anchor=(0.52, 1 - 788 / 2160),
-    )
-
-    # =========================================================================
-    # Panel b: MARS Grouped Vertical Bar Chart of Behavioral Effect Sizes (|Cohen's d|, n=953)
-    # =========================================================================
-    cv.label("b", 4, 836)
-    ax_b = cv.ax(102, 884, 1170, 1344)
+    # Panel b: Participant-level facial & vocal effect sizes (|Cohen's d|, n=953)
+    cv.label("b", 4, 594)
+    ax_b = cv.ax(102, 642, 1170, 1102)
     feats_b = [
         ("log_rms_mean", "Vocal loudness\n(↓)"),
         ("corner_lift", "Lip-corner lift\n(↓)"),
@@ -176,7 +166,6 @@ def main():
         for di, dom in enumerate(doms_b):
             r = ge[(ge["domain"] == dom) & (ge["feature"] == fk)].iloc[0]
             d_abs = abs(float(r["cohen_d"]))
-            # Symmetric CI width around |d|
             ci_lo, ci_hi = float(r["ci_lo"]), float(r["ci_hi"])
             err_lo = max(0.0, d_abs - min(abs(ci_lo), abs(ci_hi))) if ci_lo * ci_hi > 0 else d_abs
             err_hi = max(0.0, max(abs(ci_lo), abs(ci_hi)) - d_abs)
@@ -199,14 +188,12 @@ def main():
 
     _swatch_legend(
         cv.fig, [(d, GRP_COLORS[d]) for d in doms_b],
-        ncol=4, fontsize=5.4, loc="center", bbox_to_anchor=(0.33, 1 - 1446 / 2160),
+        ncol=4, fontsize=5.4, loc="center", bbox_to_anchor=(0.33, 1 - 1204 / H),
     )
 
-    # =========================================================================
-    # Panel c: MARS Vertical Stacked Bar of Exact 2^4 Modality Shapley AUROC (matching Panel a!)
-    # =========================================================================
-    cv.label("c", 1222, 836)
-    ax_c = cv.ax(1322, 884, 1906, 1344)
+    # Panel c: Exact 2^4 modality Shapley AUROC decomposition
+    cv.label("c", 1222, 594)
+    ax_c = cv.ax(1322, 642, 1906, 1102)
     shap_tasks = ["Overall Disorder", "Depression", "Anxiety", "Suicidal Ideation"]
     shap_lbls = ["Overall\ndisorder", "Depression", "Anxiety", "Suicidal\nideation"]
     ch_order = [("Vocal", "Vocal prosody"), ("Facial", "Facial kinematics"),
@@ -233,14 +220,12 @@ def main():
 
     _swatch_legend(
         cv.fig, [(lbl, SHAP_COLORS[k]) for k, lbl in ch_order],
-        ncol=2, fontsize=5.2, loc="center", bbox_to_anchor=(0.84, 1 - 1446 / 2160),
+        ncol=2, fontsize=5.2, loc="center", bbox_to_anchor=(0.84, 1 - 1204 / H),
     )
 
-    # =========================================================================
-    # Panel d: MARS Vertical Bar Chart (P1 -> P2 Vocal Constriction) + MARS Grey ICC Header Strip
-    # =========================================================================
-    cv.label("d", 4, 1502)
-    hdr_y, y0_d, y1_d = 1554, 1598, 2040
+    # Panel d: Paired Passage 1 -> 2 vocal constriction + grey ICC header strip
+    cv.label("d", 4, 1260)
+    hdr_y, y0_d, y1_d = 1312, 1356, 1798
     x0_d, x1_d = 102, 976
     ax_d = cv.ax(x0_d, y0_d, x1_d, y1_d)
 
@@ -272,7 +257,6 @@ def main():
                       fontsize=5.0, weight="bold", color="#1A1A1A")
         if gi > 0:
             ax_d.axvline(gi - 0.5, color="#BBBBBB", ls=(0, (3, 3)), lw=0.5, zorder=1)
-        # MARS Fig. 3b-c signature grey top header strip showing cross-passage ICC
         cx0 = x0_d + gi * cell_w
         cv.px.add_patch(Rectangle((cx0, hdr_y), cell_w, y0_d - hdr_y, fc=C.GRAY["light"],
                                   ec="#222222", lw=0.6, zorder=2))
@@ -286,14 +270,12 @@ def main():
     ax_d.tick_params(axis="y", labelsize=5.5)
     C.style_yaxis(ax_d, -1.10, 0.70, 0.30, spines=())
     ax_d.set_ylabel("Paired Δ vocal dynamic range, P2 − P1 (dB)", fontsize=5.9, labelpad=3.5)
-    cv.text((x0_d + x1_d) / 2, 1528, "Autobiographical vocal constriction (P1 → P2, n = 985) & cross-passage ICC",
+    cv.text((x0_d + x1_d) / 2, 1286, "Autobiographical vocal constriction (P1 → P2, n = 985) & cross-passage ICC",
             fontsize=5.8, color="#1A1A1A")
 
-    # =========================================================================
-    # Panel e: MARS Clean 4-Sided Framed Trajectory Plot (Chronological 8-Clip Warmup vs Fatigue)
-    # =========================================================================
-    cv.label("e", 1020, 1502)
-    ax_e = cv.ax(1118, 1554, 1906, 2040)
+    # Panel e: Chronological 8-clip vocal warmup vs. reading fatigue
+    cv.label("e", 1020, 1260)
+    ax_e = cv.ax(1118, 1312, 1906, 1798)
     xs_t = np.arange(1, 9)
     traj_grps = ["Healthy Control", "Depression", "Anxiety", "Suicidal Ideation"]
     traj_vdb = summary["temporal_trajectory"]["trajectories"]["vocal_dyn_db"]

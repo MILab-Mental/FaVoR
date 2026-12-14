@@ -1,12 +1,12 @@
-"""Fig. 3 (Full) - 5 Emotion + 3 Clinical Outcomes (16 models, unified Y-axis), 3x6 t-SNE & Clinical ROC."""
+"""Fig. 3 (Full) - a 35-model cross-domain composite, b/c 5 Emotion + 3 Clinical bars, d 3x6 t-SNE, e Clinical ROC."""
 import json
 from pathlib import Path
 
 import numpy as np
+from matplotlib.legend_handler import HandlerPatch
 from matplotlib.patches import Circle, Rectangle
 
 import common as C
-import schematics as S
 
 PANEL_B = [("RAVDESS", "RAVDESS-emotion"), ("CREMA-D", "CREMA-D-emotion"),
            ("MER2023", "MER2023-emotion"), ("EmotionTalk", "EmotionTalk-emotion"),
@@ -14,13 +14,32 @@ PANEL_B = [("RAVDESS", "RAVDESS-emotion"), ("CREMA-D", "CREMA-D-emotion"),
 PANEL_C = [("Clinician Overall", "RESULT-total"), ("Clinician Depr.", "RESULT-Depression"),
            ("Clinician Anx.", "RESULT-Anxiety")]
 
+EMOTION_CLS = [t for t, m in C.TASKS.items()
+               if m["dataset"].startswith("2_") and "v" in m["modalities"].split("|")
+               and m["task_type"] == "classification"]
+SEGMENTS = [("MH-ACC", C.CORE, C.ACC, 1), ("MH-F1", C.CORE, C.F1, 1),
+            ("MH-AUC", C.CORE, C.AUC, 100), ("Emo-ACC", EMOTION_CLS, C.ACC, 1),
+            ("Emo-F1", EMOTION_CLS, C.F1, 1), ("Emo-AUC", EMOTION_CLS, C.AUC, 100)]
+MODELS_35 = list(C.MODELS_35_FULL)
+SHORT_35 = {
+    "AudioMAE Large (Domain Adaption from Scratch)": "AudioMAE-L (DA-S)",
+    "WavJEPA (Domain Adaption)": "WavJEPA (DA)",
+    "EAT (Domain Adaption)": "EAT (DA)",
+    "VideoMAE (Domain Adaption)": "VideoMAE (DA)",
+    "MaskFeat (Domain Adaption)": "MaskFeat (DA)",
+    "CAV-MAE Scale++": "CAV-MAE S++",
+    "CAV-MAE Scale++ (Domain Adaption)": "CAV-MAE (DA)",
+    "AVSiam Large (Domain Adaption from Scratch)": "AVSiam-L (DA-S)",
+    "LeAVJEPA (Domain Adaption from Scratch)": "LeAVJEPA (DA-S)",
+    "Social-MAE (Domain Adaption from Scratch)": "Social-MAE (DA-S)",
+    "FaVoR (A)": "FaVoR-A",
+    "FaVoR (V)": "FaVoR-V",
+    "FaVoR (VA)": "FaVoR-VA",
+}
+
 TSNE_TASK = "RESULT-total"
 TSNE_CLASS_STYLE = C.TSNE_CLASS_STYLE
 
-# Strict 3-row modality-aligned 3 x 6 = 18-model t-SNE lineup (Option 2 order-preserving subsequence):
-# Row 1: 6 Audio  (5 Direct ascending + 1 DA)
-# Row 2: 6 Video  (5 Direct ascending + 1 DA)
-# Row 3: 3 AV (2 Direct ascending + 1 DA) + 3 FaVoR (V, A, VA)
 TSNE_MODELS_18 = [
     "Whisper", "AudioMAE", "WavLM", "HuBERT", "Emotion2Vec", "WavJEPA (Domain Adaption)",
     "VideoMAE", "MAE-DFER", "DINOv3", "V-JEPA 2.1", "V-JEPA 2", "MaskFeat (Domain Adaption)",
@@ -51,6 +70,74 @@ _MODEL_TO_FEAT_PATH = {
 }
 
 
+def _swatch_legend(fig_or_ax, items, ncol=6, fontsize=5.6, **kw):
+    handles = [Rectangle((0, 0), 1, 1, fc=clr, ec="#333333", lw=0.45) for _, clr in items]
+    labels = [lbl for lbl, _ in items]
+    return fig_or_ax.legend(
+        handles, labels, ncol=ncol, fontsize=fontsize, frameon=False,
+        handlelength=1.0, handleheight=1.0, handletextpad=0.45, columnspacing=1.5,
+        handler_map={Rectangle: HandlerPatch(patch_func=C._rounded_swatch)}, **kw,
+    )
+
+
+def draw_panel_a_composite35(cv, canvas_h: int):
+    """Panel a: 35-model cross-domain 6-dim composite stacked bar chart across full width."""
+    ax_x0, ax_y0, ax_x1, ax_y1 = 98, 56, 2050, 456
+    ax = cv.ax(ax_x0, ax_y0, ax_x1, ax_y1)
+    stack = np.array([[C.group_mean(m, tasks, i) * k / len(SEGMENTS) for _, tasks, i, k in SEGMENTS]
+                      for m in MODELS_35])
+    lo, hi, step = 0.0, 84.0, 20.0
+    for i, row in enumerate(stack):
+        if not np.isfinite(row).all():
+            continue
+        base = lo
+        is_favor = MODELS_35[i].startswith("FaVoR")
+        for j, v in enumerate(row):
+            ax.bar(i, v, 0.76, bottom=base, color=C.STACK_COLORS[j],
+                   ec="#1A1A1A" if is_favor else "#333333",
+                   lw=0.75 if is_favor else 0.45, zorder=2)
+            base += v
+        ax.text(i, base + 1.0, f"{base:.1f}", ha="center", va="bottom",
+                fontsize=4.2 if not is_favor else 4.7,
+                weight="bold" if is_favor else "normal",
+                color=C.UNI["coral_deep"] if is_favor else "#444444", zorder=4)
+
+    for sep in (13.5, 25.5):
+        ax.axvline(sep, color="#777777", ls=(0, (3, 3)), lw=0.80, zorder=1)
+    for sub_sep in (9.5, 11.5, 12.5, 22.5, 24.5, 29.5, 30.5, 33.5):
+        ax.axvline(sub_sep, color="#D4D4D4", ls=":", lw=0.55, zorder=1)
+
+    groups = [
+        (0, 13, "Audio (n = 14) · Direct → DA → DA-S → FaVoR", C.UNI["aqua_deep"]),
+        (14, 25, "Video (n = 12) · Direct → DA → FaVoR", C.UNI["peach_deep"]),
+        (26, 34, "AV (n = 9) · Direct → DA → DA-S → FaVoR", C.UNI["rose_deep"]),
+    ]
+    n_tot = len(MODELS_35)
+    for i0, i1, label, col in groups:
+        px0 = ax_x0 + (i0 - 0.1 + 0.6) / (n_tot + 0.2) * (ax_x1 - ax_x0)
+        px1 = ax_x0 + (i1 + 0.1 + 0.6) / (n_tot + 0.2) * (ax_x1 - ax_x0)
+        cv.text((px0 + px1) / 2, 28, label, fontsize=5.35, weight="bold", color=col, zorder=1)
+
+    ax.set(xlim=(-0.6, n_tot - 0.4), ylim=(lo, hi))
+    ax.set_ylabel("Overall score (%)", fontsize=6.2, labelpad=3.5)
+    ax.set_yticks(np.arange(0, 81, step))
+    ax.tick_params(axis="y", labelsize=5.5, length=3.2, width=0.6)
+    ax.tick_params(axis="x", length=3.0, width=0.6)
+    labels = [C.short(m, SHORT_35) for m in MODELS_35]
+    ax.set_xticks(range(n_tot), labels, rotation=42, ha="right", rotation_mode="anchor", fontsize=5.0)
+    for tick, m in zip(ax.get_xticklabels(), MODELS_35):
+        if m.startswith("FaVoR"):
+            tick.set_fontweight("bold")
+            tick.set_color(C.UNI["coral_deep"])
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+
+    _swatch_legend(
+        cv.fig, list(zip([s[0] for s in SEGMENTS], C.STACK_COLORS)),
+        ncol=6, fontsize=5.4, loc="center", bbox_to_anchor=(0.52, 1 - 624 / canvas_h),
+    )
+
+
 def _load_or_compute_tsne(models, task: str) -> dict[str, dict]:
     """Compute & cache 2D t-SNE + silhouette score for every model whose features.npy exists."""
     from sklearn.manifold import TSNE
@@ -73,7 +160,6 @@ def _load_or_compute_tsne(models, task: str) -> dict[str, dict]:
         payload = np.load(fpath, allow_pickle=True).item()
         X = np.asarray(payload["features"], dtype=np.float32)
         y = np.asarray(payload["labels"], dtype=int).reshape(-1)
-        # L2-normalize features before t-SNE for consistent angular geometry across backbones
         norms = np.linalg.norm(X, axis=1, keepdims=True)
         X_norm = X / np.clip(norms, 1e-8, None)
         emb = TSNE(n_components=2, perplexity=min(30, max(5, len(X) // 10)),
@@ -95,30 +181,29 @@ def _load_or_compute_tsne(models, task: str) -> dict[str, dict]:
     return cache
 
 
-def draw_panel_d_tsne(cv):
+def draw_panel_d_tsne(cv, y_top: int):
     """Strict 3-row modality-aligned 3 x 6 clinical t-SNE grid (Row 1 Audio, Row 2 Video, Row 3 AV + FaVoR)."""
     tsne_data = _load_or_compute_tsne(TSNE_MODELS_18, TSNE_TASK)
     col_w, gap_x = 308, 22
-    row_h, gap_y = 186, 40
+    row_h, gap_y = 170, 36
     x_left = 74
     n_ref = next((v["n"] for v in tsne_data.values()), 393)
 
-    # Subtle vertical row modality labels on far left (Audio / Video / AV & FaVoR)
     row_tags = [
         (0, "Audio", C.UNI["aqua_deep"]),
         (1, "Video", C.UNI["peach_deep"]),
         (2, "AV & FaVoR", C.UNI["rose_deep"]),
     ]
     for r_idx, r_lbl, r_col in row_tags:
-        ry_mid = 1068 + r_idx * (row_h + gap_y) + row_h / 2
-        cv.text(32, ry_mid, r_lbl, rotation=90, fontsize=5.4, weight="bold", color=r_col)
+        ry_mid = y_top + r_idx * (row_h + gap_y) + row_h / 2
+        cv.text(32, ry_mid, r_lbl, rotation=90, fontsize=5.3, weight="bold", color=r_col)
 
     for i, m in enumerate(TSNE_MODELS_18):
         r, c = divmod(i, 6)
         x0 = x_left + c * (col_w + gap_x)
-        y0 = 1068 + r * (row_h + gap_y)
+        y0 = y_top + r * (row_h + gap_y)
         is_fav = m.startswith("FaVoR")
-        cv.text(x0 + col_w / 2, y0 - 13, C.short(m, C.FULL_ALIAS), fontsize=5.5,
+        cv.text(x0 + col_w / 2, y0 - 12, C.short(m, C.FULL_ALIAS), fontsize=5.4,
                 weight="bold" if is_fav else "normal",
                 color=C.UNI["coral_deep"] if m == C.FAVOR else C.UNI["ink"])
         entry = tsne_data.get(m)
@@ -132,7 +217,7 @@ def draw_panel_d_tsne(cv):
         for cls_id in (0, 1):
             mask = lbls == cls_id
             _, col = TSNE_CLASS_STYLE[cls_id]
-            ax.scatter(xs[mask], ys[mask], s=4.8, c=col, alpha=0.80, edgecolors="none", rasterized=True, zorder=2 + cls_id)
+            ax.scatter(xs[mask], ys[mask], s=4.6, c=col, alpha=0.80, edgecolors="none", rasterized=True, zorder=2 + cls_id)
         pad_x = max(1e-3, (xs.max() - xs.min()) * 0.08)
         pad_y = max(1e-3, (ys.max() - ys.min()) * 0.10)
         ax.set(xlim=(xs.min() - pad_x, xs.max() + pad_x), ylim=(ys.min() - pad_y, ys.max() + pad_y))
@@ -144,21 +229,20 @@ def draw_panel_d_tsne(cv):
             sp.set_linewidth(0.80 if m == C.FAVOR else 0.55)
         ax.set_facecolor("white")
         ax.text(0.97, 0.94, f"Sil={entry['sil']:.2f}", transform=ax.transAxes,
-                ha="right", va="top", fontsize=4.3, color="#222222",
+                ha="right", va="top", fontsize=4.25, color="#222222",
                 bbox=dict(boxstyle="square,pad=0.10", fc="white", ec="none", alpha=0.82))
 
-    # Compact single-line footer directly below Row 3: title + 2 class dots only
-    fy = 1068 + 2 * (row_h + gap_y) + row_h + 34
+    fy = y_top + 2 * (row_h + gap_y) + row_h + 30
     cv.text(650, fy, f"Clinical embedding t-SNE — Clinician Overall Disorder (n = {n_ref})",
-            ha="center", fontsize=5.7, weight="bold", color=C.UNI["ink"])
+            ha="center", fontsize=5.6, weight="bold", color=C.UNI["ink"])
     for idx, (cls_id, (lbl, col)) in enumerate(TSNE_CLASS_STYLE.items()):
         sx = 1135 + idx * 275
-        cv.px.add_patch(Circle((sx, fy), 8.2, fc=col, ec=C.darken(col, 0.72), lw=0.6, zorder=3))
-        cv.text(sx + 16, fy, lbl, ha="left", fontsize=5.4, color=C.UNI["ink"])
+        cv.px.add_patch(Circle((sx, fy), 8.0, fc=col, ec=C.darken(col, 0.72), lw=0.6, zorder=3))
+        cv.text(sx + 16, fy, lbl, ha="left", fontsize=5.3, color=C.UNI["ink"])
 
 
 def grouped_bars(cv, rect, hdr_y, tasks, ylim, ylabel=True):
-    """Grouped bar panel with MARS gray ↑gain header strip (vs V-JEPA 2) & dashed separators."""
+    """Grouped bar panel with gray ↑gain header strip (vs V-JEPA 2, full precision) & dashed separators."""
     x0, y0, x1, y1 = rect
     ax = cv.ax(x0, y0, x1, y1)
     n_m, n_t = len(C.MODELS_FULL), len(tasks)
@@ -191,50 +275,54 @@ def grouped_bars(cv, rect, hdr_y, tasks, ylim, ylabel=True):
         cx0, cx1 = x0 + g * cell_w, x0 + (g + 1) * cell_w
         cv.px.add_patch(Rectangle((cx0, hdr_y), cell_w, y0 - hdr_y, fc=C.GRAY["light"],
                                   ec="#222222", lw=0.65, zorder=2))
-        gain = vals[-1] - C.value("V-JEPA 2", task, C.ACC)
+        va_pt = C.boot_metric("FaVoR (VA)", task, "accuracy", scale=100.0)[0]
+        vj_pt = C.boot_metric("V-JEPA 2", task, "accuracy", scale=100.0)[0]
+        gain = (va_pt - vj_pt) if (np.isfinite(va_pt) and np.isfinite(vj_pt)) else (vals[-1] - C.value("V-JEPA 2", task, C.ACC))
         arrow = "↑" if gain >= 0 else "↓"
         cv.text((cx0 + cx1) / 2, (hdr_y + y0) / 2, f"{arrow}{abs(gain):.2f}",
-                fontsize=6.2, color="#1A1A1A", zorder=3)
+                fontsize=6.0, color="#1A1A1A", zorder=3)
 
     ax.set(xlim=(-0.5 - gap / 2, n_t * stride - 0.5 - gap / 2), xticks=centers)
-    ax.set_xticklabels([f"{lbl}\n($n$ = {n_test[t]:,})" for lbl, t in tasks], fontsize=5.8)
+    ax.set_xticklabels([f"{lbl}\n($n$ = {n_test[t]:,})" for lbl, t in tasks], fontsize=5.7)
     ax.tick_params(axis="x", length=0, pad=3.5)
-    ax.tick_params(axis="y", labelsize=5.7)
+    ax.tick_params(axis="y", labelsize=5.5)
     C.style_yaxis(ax, lo, hi, step, spines=())
     if ylabel:
-        ax.set_ylabel("ACC (%)", fontsize=6.4, labelpad=3.5)
+        ax.set_ylabel("ACC (%)", fontsize=6.2, labelpad=3.5)
 
 
 def main():
-    # Compact single-page aspect (2064 x 2495, H/W = 1.21) so full width fits 1 A4 page with caption
-    cv = C.Canvas(2064, 2495, width_mm=180)
-    for ch, x, y in [("a", 2, 4), ("b", 2, 365), ("c", 1272, 365), ("d", 2, 1025), ("e", 2, 1808)]:
+    H = 2636
+    cv = C.Canvas(2064, H, width_mm=180)
+    for ch, x, y in [("a", 2, 4), ("b", 2, 666), ("c", 1272, 666), ("d", 2, 1296), ("e", 2, 1982)]:
         cv.label(ch, x, y)
 
-    # a: clean Audio-Visual Fusion & Task Heads schematic
-    S.draw_fig3_panel_a(cv)
+    # a: 35-model cross-domain 6-dim overall composite stacked bar chart
+    draw_panel_a_composite35(cv, H)
 
-    # b (5 emotion) & c (3 clinical outcomes): UNIFIED 40-100% step-10 Y-axis across both panels!
-    grouped_bars(cv, (98, 432, 1245, 868), 390, PANEL_B, (40, 100, 10), ylabel=True)
-    grouped_bars(cv, (1358, 432, 2050, 868), 390, PANEL_C, (40, 100, 10), ylabel=True)
+    # b (5 emotion) & c (3 clinical outcomes): unified 40-100% step-10 Y-axis
+    grouped_bars(cv, (98, 728, 1245, 1122), 688, PANEL_B, (40, 100, 10), ylabel=True)
+    grouped_bars(cv, (1358, 728, 2050, 1122), 688, PANEL_C, (40, 100, 10), ylabel=True)
 
-    # 2 x 8 shared legend + compact single-line modality hatch key spanning full width
-    C.centered_legend(cv, 1045, 944, C.MODELS_FULL, [8, 8], hollow=False, size=5.1, dy=30,
+    # 2 x 8 shared legend + compact modality hatch key
+    C.centered_legend(cv, 1045, 1212, C.MODELS_FULL, [8, 8], hollow=False, size=5.0, dy=29,
                       handlelength=1.05, handleheight=1.05, columnspacing=1.25, handletextpad=0.38,
                       palette=C.FULL_COLOR, alias=C.FULL_ALIAS, hatch_by_modality=True)
-    C.modality_hatch_key(cv, 1045, 1004, size=4.8)
+    C.modality_hatch_key(cv, 1045, 1270, size=4.7)
 
-    # d: 3 x 6 REAL clinical t-SNE grid (13 baselines plotted + 3 FaVoR slots auto-filled once best.pt arrives)
-    draw_panel_d_tsne(cv)
+    # d: 3 x 6 modality-aligned clinical t-SNE grid
+    draw_panel_d_tsne(cv, y_top=1332)
 
-    # e: 3 REAL clinical binary screening ROC curves with AUC [95% CI] legends (MARS Fig. 3e style)
-    roc_boxes = [(108, 1842, 650, 2368, "RESULT-Depression", "Clinician Depression"),
-                 (814, 1842, 1357, 2368, "RESULT-Anxiety", "Clinician Anxiety"),
-                 (1501, 1842, 2043, 2368, "DSM-SuicidalIdeation", "DSM-5 Suicidal Ideation")]
+    # e: 3 primary clinical screening & high-risk ROC curves
+    roc_boxes = [
+        (108, 2014, 650, 2512, "RESULT-total", "Clinician Overall Disorder"),
+        (814, 2014, 1357, 2512, "SCL-Overall", "SCL-90 Global Distress"),
+        (1501, 2014, 2043, 2512, "DSM-SuicidalIdeation", "DSM-5 Suicidal Ideation"),
+    ]
     for x0, y0, x1, y1, task_id, title in roc_boxes:
         ax_r = cv.ax(x0, y0, x1, y1)
         C.draw_roc_panel(ax_r, task_id, C.MODELS_FULL, palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
-        cv.text((x0 + x1) / 2, y1 + 88, title, fontsize=6.0)
+        cv.text((x0 + x1) / 2, y1 + 86, title, fontsize=6.0)
 
     cv.save("fig3_full")
 
