@@ -177,25 +177,20 @@ def build_pretrain_metrics():
     # Panel d
     ax = cv.ax(cols[0][0], rows[1][0], cols[0][1], rows[1][1])
     cv.label("d", cols[0][0] - 68, rows[1][0] - 42)
-    fg, vg, ag, anc = hist["fusion_grad_norm"].to_numpy(), hist["video_grad_norm"].to_numpy(), hist["audio_grad_norm"].to_numpy(), hist["loss_anc"].to_numpy()
-    l1, = ax.plot(x_k, ema(fg, 0.08), color=PAL["purple"], lw=1.15, label="Fusion gradient norm", zorder=4)
-    l2, = ax.plot(x_k, ema(vg, 0.08), color=PAL["v"], lw=1.15, label="Video gradient norm", zorder=4)
-    l3, = ax.plot(x_k, ema(ag, 0.08), color=PAL["a"], lw=1.15, label="Audio gradient norm", zorder=4)
+    fg, vg, ag = (
+        hist["fusion_grad_norm"].to_numpy(),
+        hist["video_grad_norm"].to_numpy(),
+        hist["audio_grad_norm"].to_numpy(),
+    )
+    l1, = ax.plot(x_k, ema(fg, 0.08), color=PAL["purple"], lw=1.20, label="Fusion gradient norm", zorder=4)
+    l2, = ax.plot(x_k, ema(vg, 0.08), color=PAL["v"], lw=1.20, label="Video gradient norm", zorder=4)
+    l3, = ax.plot(x_k, ema(ag, 0.08), color=PAL["a"], lw=1.20, label="Audio gradient norm", zorder=4)
     for arr, clr in ((fg, PAL["purple"]), (vg, PAL["v"]), (ag, PAL["a"])):
         ax.plot(x_k, arr, color=clr, alpha=0.10, lw=0.4, zorder=2)
-    style_pretrain_axes(ax, xlabel="Pretraining step (k)", ylabel="Gradient norm", title="Two-stage unfreezing & drift regularization")
+    style_pretrain_axes(ax, xlabel="Pretraining step (k)", ylabel="Gradient norm", title="Two-stage unfreezing & gradient stability")
     ax.set_ylim(0.0, 0.48)
     add_unfreeze_marker(ax, y_frac=0.96, show_text=True)
-    ax2 = ax.twinx()
-    ax2.spines["top"].set_visible(False)
-    ax2.spines["right"].set_linewidth(0.6)
-    ax2.spines["right"].set_color(PAL["va"])
-    l4, = ax2.plot(x_k, ema(anc, 0.08), color=PAL["va"], lw=1.15, linestyle="--", label="Drift loss (right)", zorder=5)
-    ax2.set_ylim(0.0, 0.032)
-    ax2.set_ylabel("Drift loss", fontsize=5.6, color=PAL["va"], labelpad=2.5)
-    ax2.tick_params(axis="y", labelsize=5.0, colors=PAL["va"], length=2.0, width=0.55)
-    ax2.yaxis.set_major_formatter(mticker.FormatStrFormatter("%.3f"))
-    ax.legend([l1, l2, l3, l4], [l.get_label() for l in (l1, l2, l3, l4)], loc="upper right",
+    ax.legend([l1, l2, l3], [l.get_label() for l in (l1, l2, l3)], loc="upper right",
               fontsize=4.65, handlelength=1.35, labelspacing=0.24, frameon=False)
 
     # Panel e
