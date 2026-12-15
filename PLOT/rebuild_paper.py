@@ -49,14 +49,14 @@ def main() -> None:
     env["PYTHONPATH"] = str(ROOT) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     print(f"[REBUILD] FAVOR_VA_ROUTE={args.route}", flush=True)
 
-    # 1. Sync FAVOR结果.csv & compute 35x28 bootstrap + 28 detail tables + 对比模型结果.csv
-    _run([PY, "-m", "PLOT.main_table.sync_favor_csv"], env, "1/7 Sync FAVOR结果.csv")
+    # 1. Sync unified OUTPUT/favors/results_all.csv & compute 35x28 bootstrap + 28 detail tables
+    _run([PY, "-m", "PLOT.main_table.sync_favor_csv"], env, "1/7 Sync OUTPUT/favors/results_all.csv")
     if not args.skip_bootstrap:
         _run([PY, "-m", "PLOT.main_table.generate", "--n-boot", "1000", "--workers", str(args.workers)],
-             env, "2/7 Compute 35x28 bootstrap, 28 tables & sync 对比模型结果.csv")
+             env, "2/7 Compute 35x28 bootstrap, 28 tables & sync results_all.csv")
     else:
         _run([PY, "-m", "PLOT.main_table.generate", "--render-only"],
-             env, "2/7 Re-render 28 tables & sync 对比模型结果.csv (cached bootstrap)")
+             env, "2/7 Re-render 28 tables & sync results_all.csv (cached bootstrap)")
     n_t = _sync_dir(ROOT / "OUTPUT/figs/主表/tables/main_results", PAPER / "tables/main_results", "*.tex")
     print(f"    copied {n_t} detail tables -> OUTPUT/paper/tables/main_results/")
 

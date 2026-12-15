@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BASELINES_FT = ROOT / "OUTPUT/baselines/finetune"
 FAVORS_ROOT = ROOT / "OUTPUT/favors"
 RESULTS_ROOT = ROOT / "OUTPUT/figs/结果图表"
+RESULTS_ALL_CSV = FAVORS_ROOT / "results_all.csv"
 OUT_ROOT = ROOT / "OUTPUT/figs/主表"
 
 
@@ -204,7 +205,7 @@ def _parse_selection_score(cell: str, task_type: str, policy: str = "best_f1_mae
 
 
 def _favor_va_best_routes() -> dict[str, str]:
-    """Select the winning FaVoR (VA) route per task from FAVOR结果.csv."""
+    """Select the winning FaVoR (VA) route per task from OUTPUT/favors/results_all.csv."""
     global _FAVOR_VA_BEST_CACHE
     if _FAVOR_VA_BEST_CACHE is not None:
         return _FAVOR_VA_BEST_CACHE
@@ -213,7 +214,7 @@ def _favor_va_best_routes() -> dict[str, str]:
         _FAVOR_VA_BEST_CACHE = {t.name: policy for t in TASKS}
         return _FAVOR_VA_BEST_CACHE
     best: dict[str, tuple[float, str]] = {}
-    fav_csv = RESULTS_ROOT / "FAVOR结果.csv"
+    fav_csv = RESULTS_ALL_CSV if RESULTS_ALL_CSV.is_file() else (RESULTS_ROOT / "FAVOR结果.csv")
     if fav_csv.is_file():
         with fav_csv.open(encoding="utf-8-sig", newline="") as handle:
             reader = csv.reader(handle)

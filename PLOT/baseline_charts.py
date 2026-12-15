@@ -24,7 +24,7 @@ if str(ROOT) not in sys.path:
 
 from utils.finetune_catalog import mental_core_tasks, read_tasks
 
-DEFAULT_CSV = ROOT / "OUTPUT/figs/结果图表/对比模型结果.csv"
+DEFAULT_CSV = ROOT / "OUTPUT/favors/results_all.csv"
 DEFAULT_OUT_DIR = ROOT / "OUTPUT/figs/对比图"
 
 # Unified color.md palette
@@ -133,34 +133,33 @@ def parse_cell(cell: str) -> tuple[float, float, float] | None:
 
 
 def load_data(csv_path: Path):
+    from PLOT.main_table.sync_favor_csv import load_collapsed_results
+
     task_rows = read_tasks(ROOT)
     task_meta = {r["task_id"]: r for r in task_rows}
     core_list = mental_core_tasks(ROOT)
 
-    with csv_path.open(encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        columns = [c for c in (reader.fieldnames or []) if c != "model"]
-        rows = list(reader)
+    columns, collapsed = load_collapsed_results(csv_path)
 
     ordinary_cls = [
         c for c in columns
-        if c in task_meta and task_meta[c]["scope"] != "mental" and task_meta[c]["task_type"] != "regression"
+        if c in task_meta and task_meta[c]["scope"] != "mental"
+        and "va" in task_meta[c]["modalities"].split("|")
+        and task_meta[c]["task_type"] != "regression"
     ]
     ordinary_reg = [
         c for c in columns
-        if c in task_meta and task_meta[c]["scope"] != "mental" and task_meta[c]["task_type"] == "regression"
+        if c in task_meta and task_meta[c]["scope"] != "mental"
+        and "va" in task_meta[c]["modalities"].split("|")
+        and task_meta[c]["task_type"] == "regression"
     ]
     mental_core = [c for c in core_list if c in columns]
 
-    models: list[str] = []
+    models = list(collapsed.keys())
     values: dict[tuple[str, str], tuple[float, float, float]] = {}
-    for r in rows:
-        model = r["model"].strip()
-        models.append(model)
-        for col in columns:
-            parsed = parse_cell(r.get(col, ""))
-            if parsed is not None:
-                values[(model, col)] = parsed
+    for model, tmap in collapsed.items():
+        for col, triplet in tmap.items():
+            values[(model, col)] = triplet
 
     return models, values, task_meta, mental_core, ordinary_cls, ordinary_reg
 

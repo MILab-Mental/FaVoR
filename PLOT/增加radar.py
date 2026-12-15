@@ -747,25 +747,31 @@ def draw_baselines(root: Path, output: Path, *, results_root: Path | None = None
     task_catalog = {row['task_id']: row for row in rows}
     task_types = {task: row['task_type'] for task, row in task_catalog.items()}
     baselines = baseline_models()
-    validation_models, favor_cells = read_favor_csv(results_root / FAVOR_CSV_NAME, task_catalog)
-    models = baselines | validation_models
-    csv_tasks = set(baseline_csv_tasks(task_catalog))
-    result_csv = results_root / RESULT_CSV_NAME
-    if refresh_results or not result_csv.exists():
-        test_cells = baseline_run_cells(root, task_catalog, baselines, csv_tasks)
-        export_baseline_csv(results_root, task_catalog, models, test_cells | favor_cells)
-    metrics = read_baseline_csv(result_csv, task_catalog, models, favor_cells=favor_cells)
-    if audio33_output is not None:
-        extra_tasks = task_catalog.keys() - csv_tasks
-        audio_baselines = {key: modality for key, modality in baselines.items() if modality == 'A'}
-        audio_cells = baseline_run_cells(root, task_catalog, audio_baselines, extra_tasks)
-        audio_cells.update(favor_cells)
-        for key, modality in models.items():
-            if modality != 'A':
+    extra_models = {
+        ('emotion2vec', 'validation'): 'A',
+        ('V-JEPA 2', 'validation'): 'V',
+        ('FaVoR', 'V'): 'V',
+        ('FaVoR', 'A'): 'A',
+        ('FaVoR', 'VA'): 'VA',
+    }
+    models = baselines | extra_models
+    from PLOT.main_table.sync_favor_csv import load_collapsed_results, sync_results_all_csv, RESULTS_ALL_CSV
+    if refresh_results or not RESULTS_ALL_CSV.is_file():
+        sync_results_all_csv()
+    _, collapsed = load_collapsed_results(RESULTS_ALL_CSV)
+    label_to_key = {baseline_series_label(*key, modality): key for key, modality in models.items()}
+    metrics = {}
+    for disp, tmap in collapsed.items():
+        key = label_to_key.get(disp)
+        if key is None:
+            continue
+        for task, triplet in tmap.items():
+            info = task_catalog.get(task)
+            if info is None:
                 continue
-            for task, cell in audio_cells.get(key, {}).items():
-                if task in extra_tasks and (score := baseline_metric(cell, task_types[task])) is not None:
-                    metrics[(*key, 'nonmental', task)] = score
+            score = triplet[0] if info['task_type'] == 'regression' else triplet[1]
+            if math.isfinite(score):
+                metrics[(*key, info['scope'], task)] = score
 
     favor_va_key = ('FaVoR', 'VA')
     # Rank against the same series that set the combined panel's axis scales.

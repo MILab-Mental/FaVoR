@@ -28,7 +28,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 from utils.finetune_catalog import mental_core_tasks, read_tasks  # noqa: E402
 
-RESULT_CSV = ROOT / "OUTPUT/figs/结果图表/对比模型结果.csv"
+RESULT_CSV = ROOT / "OUTPUT/favors/results_all.csv"
 SPLIT_DIR = ROOT / "DATASET/splits-0901/csvs"
 PRETRAIN_DIR = ROOT / "DATASET/merged"
 OUT_DIR = ROOT / "OUTPUT/figs/主图"
@@ -357,17 +357,9 @@ MAE, RMSE, R2 = 0, 1, 2     # regression triplet
 
 @lru_cache(None)
 def results() -> dict[str, dict[str, tuple[float, float, float]]]:
-    """{model: {task: (m1, m2, m3)}}; cells such as '-/-/-' are dropped (=> missing)."""
-    out: dict[str, dict] = {}
-    with RESULT_CSV.open(encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f):
-            model = row.pop("model").strip()
-            out[model] = {}
-            for task, cell in row.items():
-                try:
-                    out[model][task] = tuple(float(v) for v in cell.strip().strip("*").split("/"))
-                except (ValueError, AttributeError):
-                    pass
+    """{model: {task: (m1, m2, m3)}} from unified results_all.csv (7 FaVoR-VA routes collapsed via FAVOR_VA_ROUTE)."""
+    from PLOT.main_table.sync_favor_csv import load_collapsed_results
+    _, out = load_collapsed_results(RESULT_CSV)
     return out
 
 
