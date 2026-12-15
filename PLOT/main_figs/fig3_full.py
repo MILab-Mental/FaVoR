@@ -100,7 +100,7 @@ def draw_panel_a_composite35(cv, canvas_h: int):
         ax.text(i, base + 1.0, f"{base:.1f}", ha="center", va="bottom",
                 fontsize=4.2 if not is_favor else 4.7,
                 weight="bold" if is_favor else "normal",
-                color=C.UNI["coral_deep"] if is_favor else "#444444", zorder=4)
+                color=C.UNI["rose_deep"] if is_favor else "#444444", zorder=4)
 
     for sep in (13.5, 25.5):
         ax.axvline(sep, color="#777777", ls=(0, (3, 3)), lw=0.80, zorder=1)
@@ -110,7 +110,7 @@ def draw_panel_a_composite35(cv, canvas_h: int):
     groups = [
         (0, 13, "Audio (n = 14) · Direct → DA → DA-S → FaVoR", C.UNI["aqua_deep"]),
         (14, 25, "Video (n = 12) · Direct → DA → FaVoR", C.UNI["peach_deep"]),
-        (26, 34, "AV (n = 9) · Direct → DA → DA-S → FaVoR", C.UNI["rose_deep"]),
+        (26, 34, "AV (n = 9) · Direct → DA → DA-S → FaVoR", C.UNI["coral_deep"]),
     ]
     n_tot = len(MODELS_35)
     for i0, i1, label, col in groups:
@@ -128,7 +128,7 @@ def draw_panel_a_composite35(cv, canvas_h: int):
     for tick, m in zip(ax.get_xticklabels(), MODELS_35):
         if m.startswith("FaVoR"):
             tick.set_fontweight("bold")
-            tick.set_color(C.UNI["coral_deep"])
+            tick.set_color(C.UNI["rose_deep"])
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
 
@@ -205,7 +205,7 @@ def draw_panel_d_tsne(cv, y_top: int):
         is_fav = m.startswith("FaVoR")
         cv.text(x0 + col_w / 2, y0 - 12, C.short(m, C.FULL_ALIAS), fontsize=5.4,
                 weight="bold" if is_fav else "normal",
-                color=C.UNI["coral_deep"] if m == C.FAVOR else C.UNI["ink"])
+                color=C.UNI["rose_deep"] if m == C.FAVOR else C.UNI["ink"])
         entry = tsne_data.get(m)
         if entry is None:
             cv.placeholder(x0, y0, x0 + col_w, y0 + row_h, "Clinical t-SNE\n(checkpoint pending)", r=4)
@@ -224,7 +224,7 @@ def draw_panel_d_tsne(cv, y_top: int):
         ax.set_xticks([])
         ax.set_yticks([])
         for sp in ax.spines.values():
-            sp.set_edgecolor(C.UNI["coral_deep"] if m == C.FAVOR else "#CCCCCC")
+            sp.set_edgecolor(C.UNI["rose_deep"] if m == C.FAVOR else "#CCCCCC")
             sp.set_linestyle("-" if m == C.FAVOR else "--")
             sp.set_linewidth(0.80 if m == C.FAVOR else 0.55)
         ax.set_facecolor("white")

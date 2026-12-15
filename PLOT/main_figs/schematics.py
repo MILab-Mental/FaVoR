@@ -22,8 +22,8 @@ FACE68_JSON = C.ROOT / "OUTPUT/interpretability/mean_face68_patch7.json"
 U = C.UNI
 PAL = dict(
     peach=C.tint(C.C3, 0.48),    # Soft Coral-Rose trapezoid (V-A Adapter / FaVoR hub)
-    blue_t=C.tint(C.C0, 0.48),   # Soft Teal trapezoid (FaVoR-V)
-    amber_t=C.tint(C.C2, 0.44),  # Soft Apricot trapezoid (FaVoR-A)
+    blue_t=C.P1,                 # Soft Pastel Butter-Gold trapezoid (FaVoR-V -> Video)
+    amber_t=C.P0,                # Soft Pastel Sky-Blue trapezoid (FaVoR-A -> Audio)
     lav_t=C.tint(C.grad4(0.16), 0.48),  # Soft Teal-Sage trapezoid (Predictor / MIL)
     sage_t=C.tint(C.C1, 0.42),   # Soft Sage box (FACS prior)
     zone_blue=U["zone_aqua"],
@@ -290,8 +290,8 @@ def draw_fig1_panel_a(cv):
 
     cv.text(452, 292, "Open Multimodal Datasets (29 Public Corpora)", fontsize=5.7, weight="bold", color=PAL["ink"], zorder=2)
     # Compact modality text-color key right below the section title
-    av_txt_col = "#2E6F76"     # Deep Teal -> Audio-Visual (paired video + audio)
-    aud_txt_col = "#A66E36"    # Deep Apricot -> Audio-only
+    av_txt_col = C.UNI["coral_deep"]   # Deep Coral-Pink -> Audio-Visual (paired video + audio)
+    aud_txt_col = C.UNI["aqua_deep"]   # Deep Sky-Blue -> Audio-only
     cv.text(320, 313, "● Audio-Visual (13)", fontsize=4.35, weight="bold", color=av_txt_col, zorder=2)
     cv.text(584, 313, "● Audio-only (16)", fontsize=4.35, weight="bold", color=aud_txt_col, zorder=2)
 
@@ -319,11 +319,11 @@ def draw_fig1_panel_a(cv):
         (36, 286, U["aqua_tint"], U["aqua_deep"], "General AV & Speech (9)",
          [["VoxTube", "VoxCeleb"], ["CNCVS3", "MAGICDATA"], ["CNCVS2", "AISHELL-1"],
           ["CNCVS1", "CNC-AV"], ["HDTF"]], "av"),
-        (326, 576, U["sage_tint"], U["sage_deep"], "Open Emotion (14)",
+        (326, 576, U["peach_tint"], U["peach_deep"], "Open Emotion (14)",
          [["MER242526", "MER2023"], ["ESD-Chinese", "M3ED"], ["EmotionTalk", "CNSCED"],
           ["ASVP-ESD", "IEMOCAP"], ["EMOVIE", "CREMA-D"], ["CSEMOTIONS", "RAVDESS"],
           ["EMNS", "CASIA"]], "emo"),
-        (616, 866, U["rose_tint"], U["rose_deep"], "Open Mental Health (6)",
+        (616, 866, U["coral_tint"], U["coral_deep"], "Open Mental Health (6)",
          [["PDCH", "CMDC"], ["Androids", "AVEC2014"], ["MODMA", "EATD"]], "mh"),
     ]
     for px0, px1, fc, dk, title, ds_rows, kind in pillars:

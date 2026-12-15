@@ -58,26 +58,27 @@ def draw_panel_b_compact(cv):
     slot_deg = (360.0 - gap_deg * len(groups)) / n_tot
     width = np.radians(slot_deg * 0.86)
 
-    # Sub-ranges strictly along the 4-primary gradient (C0 Teal -> C1 Sage -> C2 Apricot -> C3 Rose)
-    dom_cmap_rng = {
-        "General": (0.00, 0.24),        # Teal -> Teal-Sage
-        "Emotion": (0.32, 0.68),        # Sage -> Apricot
-        "Mental health": (0.76, 1.00),  # Apricot-Rose -> Coral-Rose
+    # Pure domain-specific soft pastel ramps (ZERO muddy cross-hue interpolation!)
+    dom_ramps = {
+        "General":       (C.tint(C.P0, 0.35), C.mix_hex(C.P0, C.C0, 0.55)),  # Pastel Sky-Blue
+        "Emotion":       (C.tint(C.P1, 0.35), C.mix_hex(C.P1, C.C1, 0.50)),  # Pastel Butter-Gold
+        "Mental health": (C.tint(C.P2, 0.35), C.mix_hex(C.P2, C.C2, 0.50)),  # Pastel Blush-Coral
     }
+    dom_arc_col = {"General": C.C0, "Emotion": C.C1, "Mental health": C.C2}
     dom_short = {"General": "General (9)", "Emotion": "Emotion (14)", "Mental health": "Mental (7)"}
 
     mod_map = C.dataset_modality()
     cur_deg = 3.0
     for dom, sub in groups:
-        c0, c1 = dom_cmap_rng[dom]
+        c_lo, c_hi = dom_ramps[dom]
         m = len(sub)
         start_rad = np.radians(cur_deg - slot_deg * 0.45)
         for j, (_, name, cnt) in enumerate(sub):
             th = np.radians(cur_deg)
             h = 0.25 + 0.30 * (np.log10(cnt) - log_min) / (log_max - log_min)
-            frac = c0 + (c1 - c0) * (j / max(m - 1, 1))
+            frac = j / max(m - 1, 1)
             is_audio_only = (mod_map.get(name, "AV") == "A")
-            bar_col = F1.POLAR_CMAP(frac)
+            bar_col = C.mix_hex(c_lo, c_hi, frac)
             ax.bar(th, h, width=width, bottom=r_inner, color=bar_col,
                    ec="white" if not is_audio_only else C.darken(bar_col, 0.78),
                    lw=0.7 if not is_audio_only else 0.45,
@@ -98,10 +99,10 @@ def draw_panel_b_compact(cv):
         arc_ang = np.linspace(start_rad, end_rad, 60)
         # Clean inner domain ribbon & centered bold domain label
         ax.plot(arc_ang, np.full_like(arc_ang, r_inner - 0.035),
-                color=F1.DOM_COLOR[dom], lw=3.6, solid_capstyle="butt", zorder=3)
+                color=dom_arc_col[dom], lw=3.6, solid_capstyle="butt", zorder=3)
         mid_rad = 0.5 * (start_rad + end_rad)
         ax.text(mid_rad, r_inner - 0.24, dom_short[dom], ha="center", va="center",
-                fontsize=4.6, weight="bold", color=C.darken(F1.DOM_COLOR[dom], 0.72), zorder=5)
+                fontsize=4.6, weight="bold", color=C.darken(dom_arc_col[dom], 0.68), zorder=5)
         cur_deg += gap_deg
 
     ang = np.linspace(0, 2 * np.pi, 180)
@@ -126,15 +127,15 @@ def draw_panel_c_compact(cv):
     ax.text(W / 2, 16, "Data Partitioning & Evaluation", ha="center", va="center",
             fontsize=5.5, weight="bold", color=U["ink"], zorder=3)
 
-    # Row 1 (y: 42..106): concise non-overflowing split boxes
+    # Row 1 (y: 42..106): concise non-overflowing split boxes (4 clean soft pastels)
     r1_y, r1_h = 42, 64
     row1_specs = [
-        (4, 58, U["sage_tint"], U["sage_deep"], "-", "General\n(9)", 4.15),
-        (68, 52, U["aqua_tint"], U["aqua_deep"], "-", "Public\nTrain", 4.15),
-        (120, 48, U["aqua"], U["aqua_deep"], "-", "Public\nTest", 4.15),
-        (174, 54, U["rose_tint"], U["rose_deep"], "-", "Clinical\nTrain", 4.15),
-        (228, 74, U["rose"], U["rose_deep"], "-", "Clinical\nInternal", 4.15),
-        (302, 76, U["peach_tint"], U["peach_deep"], (0, (3, 2)), "Clinical\nExternal", 4.15),
+        (4, 58, U["aqua_tint"], U["aqua_deep"], "-", "General\n(9)", 4.15),
+        (68, 52, U["peach_tint"], U["peach_deep"], "-", "Public\nTrain", 4.15),
+        (120, 48, U["peach"], U["peach_deep"], "-", "Public\nTest", 4.15),
+        (174, 54, U["coral_tint"], U["coral_deep"], "-", "Clinical\nTrain", 4.15),
+        (228, 74, U["coral"], U["coral_deep"], "-", "Clinical\nInternal", 4.15),
+        (302, 76, U["rose_tint"], U["rose_deep"], (0, (3, 2)), "Clinical\nExternal", 4.15),
     ]
     for bx, bw, fc, ec, ls, txt, fs in row1_specs:
         ax.add_patch(Rectangle((bx, r1_y), bw, r1_h, fc=fc, ec=ec, lw=0.8, ls=ls, zorder=3))
@@ -144,26 +145,26 @@ def draw_panel_c_compact(cv):
     # Soft translucent flow ribbons from Row 1 splits into Row 2 stages
     r2_y, r2_h = 204, 50
     ribbons = [
-        ([(4, r1_y + r1_h), (62, r1_y + r1_h), (70, r2_y), (4, r2_y)], U["sage"], 0.50),
-        ([(68, r1_y + r1_h), (94, r1_y + r1_h), (90, r2_y), (56, r2_y)], U["aqua"], 0.42),
-        ([(174, r1_y + r1_h), (198, r1_y + r1_h), (108, r2_y), (84, r2_y)], U["coral"], 0.36),
-        ([(94, r1_y + r1_h), (120, r1_y + r1_h), (190, r2_y), (132, r2_y)], U["aqua"], 0.52),
-        ([(198, r1_y + r1_h), (228, r1_y + r1_h), (246, r2_y), (190, r2_y)], U["rose"], 0.50),
-        ([(120, r1_y + r1_h), (168, r1_y + r1_h), (304, r2_y), (270, r2_y)], U["aqua_mid"], 0.54),
-        ([(228, r1_y + r1_h), (302, r1_y + r1_h), (342, r2_y), (304, r2_y)], U["rose"], 0.56),
-        ([(302, r1_y + r1_h), (378, r1_y + r1_h), (378, r2_y), (342, r2_y)], U["peach"], 0.60),
+        ([(4, r1_y + r1_h), (62, r1_y + r1_h), (70, r2_y), (4, r2_y)], U["aqua"], 0.62),
+        ([(68, r1_y + r1_h), (94, r1_y + r1_h), (90, r2_y), (56, r2_y)], U["peach"], 0.55),
+        ([(174, r1_y + r1_h), (198, r1_y + r1_h), (108, r2_y), (84, r2_y)], U["coral"], 0.50),
+        ([(94, r1_y + r1_h), (120, r1_y + r1_h), (190, r2_y), (132, r2_y)], U["peach"], 0.60),
+        ([(198, r1_y + r1_h), (228, r1_y + r1_h), (246, r2_y), (190, r2_y)], U["coral"], 0.60),
+        ([(120, r1_y + r1_h), (168, r1_y + r1_h), (304, r2_y), (270, r2_y)], U["peach"], 0.65),
+        ([(228, r1_y + r1_h), (302, r1_y + r1_h), (342, r2_y), (304, r2_y)], U["coral"], 0.65),
+        ([(302, r1_y + r1_h), (378, r1_y + r1_h), (378, r2_y), (342, r2_y)], U["rose"], 0.68),
     ]
     for pts, col, alpha in ribbons:
         ax.add_patch(PathPatch(MplPath(pts + [pts[0]]), fc=col, ec="none", alpha=alpha, zorder=1))
 
     # Row 2: 3 clean stage pills (no cluttered subtitles underneath)
-    F1._hgrad_box(ax, 4, r2_y, 104, r2_h, [U["sage_tint"], U["aqua_tint"]], r=8, ec=U["aqua_deep"], lw=0.9)
+    F1._hgrad_box(ax, 4, r2_y, 104, r2_h, [U["aqua_tint"], U["peach_tint"]], r=8, ec=U["aqua_deep"], lw=0.9)
     ax.text(56, r2_y + r2_h / 2, "Pretrain", ha="center", va="center", fontsize=5.1, weight="bold", color=U["ink"], zorder=4)
 
-    F1._hgrad_box(ax, 132, r2_y, 114, r2_h, [U["aqua_tint"], U["zone_cream"], U["rose_tint"]], r=8, ec="#555555", lw=0.9)
+    F1._hgrad_box(ax, 132, r2_y, 114, r2_h, [U["peach_tint"], U["coral_tint"]], r=8, ec="#555555", lw=0.9)
     ax.text(189, r2_y + r2_h / 2, "Fine-tune", ha="center", va="center", fontsize=5.1, weight="bold", color=U["ink"], zorder=4)
 
-    F1._hgrad_box(ax, 270, r2_y, 108, r2_h, [U["aqua"], U["peach"], U["rose"]], r=8, ec=U["rose_deep"], lw=0.9)
+    F1._hgrad_box(ax, 270, r2_y, 108, r2_h, [U["peach"], U["coral"], U["rose"]], r=8, ec=U["rose_deep"], lw=0.9)
     ax.text(324, r2_y + r2_h / 2, "Evaluation", ha="center", va="center", fontsize=5.1, weight="bold", color=U["ink"], zorder=4)
 
     for xa, xb in [(110, 130), (248, 268)]:
@@ -173,7 +174,7 @@ def draw_panel_c_compact(cv):
 def draw_panel_e_compact(cv):
     """Multi-scale pretraining corpus donuts (y: 740..1580; no unrun Parameters scaling circles)."""
     bg_pts = [(1150, 745), (1895, 745), (1780, 1580), (1250, 1580)]
-    cv.px.add_patch(PathPatch(MplPath(bg_pts + [bg_pts[0]]), fc=C.UNI["peach_tint"], ec="none", alpha=0.80, zorder=-5))
+    cv.px.add_patch(PathPatch(MplPath(bg_pts + [bg_pts[0]]), fc=C.UNI["zone_rose"], ec="none", alpha=0.80, zorder=-5))
     cv.text(1520, 735, "Multi-Domain Pretraining Corpora", fontsize=6.6, weight="bold")
     down = [(dom, name, n) for dom, name, n in C.all_datasets() if dom != "General"]
     vid = C.pretrain_sources("Video")
@@ -298,12 +299,18 @@ def draw_panel_g_full(cv):
     ]
     series = {m: [C.group_mean(m, tasks, idx) * scale for _, tasks, idx, scale in categories]
               for m in C.MODELS_FULL}
-    ax = cv.ax(1015, 1612, 1865, 2158)
+    # 3-row modality-grouped legend (Audio+FaVoR-A | Video+FaVoR-V | AV+FaVoR-VA) frees space for a larger radar
+    models_3row = [
+        "Whisper", "AudioMAE", "WavLM", "Emotion2Vec", "WavJEPA (Domain Adaption)", "FaVoR (A)",
+        "VideoMAE", "MAE-DFER", "DINOv3", "V-JEPA 2", "FaVoR (V)",
+        "CAV-MAE Scale++", "AVSiam", "AV-HuBERT", "CAV-MAE Scale++ (Domain Adaption)", "FaVoR (VA)",
+    ]
+    ax = cv.ax(990, 1602, 1882, 2190)
     C.radar(ax, [lbl for lbl, *_ in categories], series, n_rings=6, r0=0.0,
-            label_pad=1.22, tick_fmt="{:.1f}", tick_size=3.8, label_size=5.2,
-            fill_alpha=0.0, lw=0.80, shade=True, palette=C.FULL_COLOR)
-    C.centered_legend(cv, 1445, 2208, C.MODELS_FULL, [4, 4, 4, 4], hollow=True, size=4.85, dy=28,
-                      columnspacing=0.95, handletextpad=0.35, palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
+            label_pad=1.20, tick_fmt="{:.1f}", tick_size=3.9, label_size=5.3,
+            fill_alpha=0.0, lw=0.85, shade=True, palette=C.FULL_COLOR)
+    C.centered_legend(cv, 1440, 2224, models_3row, [6, 5, 5], hollow=True, size=4.65, dy=26,
+                      columnspacing=0.82, handletextpad=0.32, palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
 
 
 def main():

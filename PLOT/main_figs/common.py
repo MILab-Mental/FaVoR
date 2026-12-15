@@ -41,14 +41,26 @@ MM = 1 / 25.4
 # Every additional color (fills, deep lines, soft tints, N-class ramps, colormaps)
 # is derived strictly by linear interpolation along PRIMARY_4 (C0 -> C1 -> C2 -> C3)
 # or by blending with pure neutral white (#FFFFFF) / charcoal (#1A1A1A).
+# Base medium-saturation anchors (for crisp curves, markers, borders, and text accents)
 PRIMARY_4 = (
-    "#63B0B8",  # C0: Teal       (Cool anchor: General / Visual / Control / Clinical Negative)
-    "#9FD1A2",  # C1: Sage       (Mid-cool anchor: Emotion / AV-Fusion / Screening)
-    "#F2C58E",  # C2: Apricot    (Mid-warm anchor: Acoustic / Audio / Intermediate)
-    "#D66D77",  # C3: Coral-Rose (Warm flagship anchor: Mental Health / FaVoR-VA / Clinical Positive)
+    "#8BC3D9",  # C0: Sky-Blue        RGB(139, 195, 217) (Audio baselines / General / Control / Clinical Negative)
+    "#F1AE3B",  # C1: Amber-Gold      RGB(241, 174,  59) (Video baselines / Emotion / Visual)
+    "#F79893",  # C2: Coral-Pink      RGB(247, 152, 147) (Other Audio-Visual baselines / Mental Health)
+    "#9A96C9",  # C3: Lavender-Purple RGB(154, 150, 201) (Our Method FaVoR / Primary Flagship Highlight)
+)
+# Soft pastel fill anchors (exact user-specified RGBs for airy, clean area fills)
+PASTEL_4 = (
+    "#C5E1EC",  # P0: Pastel Sky-Blue        RGB(197, 225, 236)
+    "#F6D69D",  # P1: Pastel Butter-Gold     RGB(246, 214, 157)
+    "#FBCBC7",  # P2: Pastel Blush-Coral     RGB(251, 203, 199)
+    "#CCCAE2",  # P3: Pastel Lavender-Purple RGB(204, 202, 226)
 )
 C0, C1, C2, C3 = PRIMARY_4
-MASTER_CMAP = LinearSegmentedColormap.from_list("favor_primary4", list(PRIMARY_4))
+P0, P1, P2, P3 = PASTEL_4
+# Order continuous gradient along the color wheel (Blue -> Lavender -> Coral -> Gold) so
+# adjacent stops NEVER mix blue+yellow into muddy olive/khaki!
+MASTER_CMAP = LinearSegmentedColormap.from_list("favor_primary4", [C0, C3, C2, C1])
+PASTEL_CMAP = LinearSegmentedColormap.from_list("favor_pastel4", [P0, P3, P2, P1])
 
 
 def mix_hex(c_a: str, c_b: str, t: float) -> str:
@@ -85,88 +97,94 @@ def sample_grad4(n: int, lo: float = 0.0, hi: float = 1.0, pastel: float = 0.0, 
     return [grad4(t, pastel=pastel, dark=dark) for t in np.linspace(lo, hi, n)]
 
 
-# Continuous 4-primary pastel spectrum (used in Fig. 1b polar chart and all multi-class gradients)
-FIG1B_STOPS = [tint(C0, 0.22), tint(C1, 0.16), tint(C2, 0.20), tint(C3, 0.22)]
-FIG1B_CMAP = LinearSegmentedColormap.from_list("favor_primary4_pastel", FIG1B_STOPS)
+# Continuous 4-pastel spectrum (Blue -> Lavender -> Coral -> Gold; zero muddy olive!)
+FIG1B_STOPS = [P0, P3, P2, P1]
+FIG1B_CMAP = PASTEL_CMAP
 
-# Semantic color dictionary derived 100% from PRIMARY_4 + grad4(t) (zero external hues)
-_M_01 = grad4(0.16)  # Teal-Sage intermediate
-_M_12A = grad4(0.45)  # Sage-Apricot intermediate A
-_M_12B = grad4(0.56)  # Sage-Apricot intermediate B
-_M_23 = grad4(0.84)  # Apricot-Rose intermediate
+# Semantic color dictionary derived 100% from PASTEL_4 (fills) & PRIMARY_4 (lines/text)
+_M_03 = mix_hex(P0, P3, 0.50)  # Periwinkle pastel (Blue -> Lavender)
+_M_32 = mix_hex(P3, P2, 0.50)  # Lilac-Pink pastel (Lavender -> Coral)
+_M_21 = mix_hex(P2, P1, 0.50)  # Peach-Apricot pastel (Coral -> Gold)
 UNI = dict(
-    # The 4 primary anchors (fill = soft pastel, mid = primary, deep = shaded line/text, tint = panel bg)
-    aqua=tint(C0, 0.22),     aqua_mid=C0,              aqua_deep=shade(C0, 0.26),     aqua_tint=tint(C0, 0.86),
-    sage=tint(C1, 0.16),     sage_mid=shade(C1, 0.14), sage_deep=shade(C1, 0.34),     sage_tint=tint(C1, 0.86),
-    peach=tint(C2, 0.18),    peach_mid=shade(C2, 0.12), peach_deep=shade(C2, 0.32),   peach_tint=tint(C2, 0.86),
-    rose=tint(C3, 0.22),     rose_mid=C3,              rose_deep=shade(C3, 0.24),     rose_tint=tint(C3, 0.86),
-    # Interpolated intermediate slots strictly on C0->C1->C2->C3 (retained for API compatibility; zero 5th hue)
-    lime=tint(_M_12A, 0.16),     lime_mid=shade(_M_12A, 0.12),  lime_deep=shade(_M_12A, 0.32),  lime_tint=tint(_M_12A, 0.86),
-    butter=tint(_M_12B, 0.18),   butter_mid=shade(_M_12B, 0.12), butter_deep=shade(_M_12B, 0.32), butter_tint=tint(_M_12B, 0.86),
-    coral=tint(_M_23, 0.18),     coral_mid=_M_23,               coral_deep=shade(C3, 0.24),     coral_tint=tint(_M_23, 0.86),
-    lavender=tint(_M_01, 0.18),  lavender_mid=_M_01,            lavender_deep=shade(_M_01, 0.28), lavender_tint=tint(_M_01, 0.86),
-    # Soft canvas zones (light tints of C0, C2, C3) & pure neutral inks
-    zone_aqua=tint(C0, 0.90),
-    zone_cream=tint(C2, 0.92),
-    zone_rose=tint(C3, 0.90),
+    # The 4 primary anchors (fill = exact user soft pastel, mid = base anchor, deep = crisp line/text, tint = airy panel bg)
+    aqua=P0,      aqua_mid=C0,     aqua_deep=shade(C0, 0.32),     aqua_tint=tint(P0, 0.58),
+    peach=P1,     peach_mid=C1,    peach_deep=shade(C1, 0.30),    peach_tint=tint(P1, 0.58),
+    coral=P2,     coral_mid=C2,    coral_deep=shade(C2, 0.30),    coral_tint=tint(P2, 0.58),
+    rose=P3,      rose_mid=C3,     rose_deep=shade(C3, 0.32),     rose_tint=tint(P3, 0.58),
+    # Clean non-muddy intermediate pastel slots (API-compatible)
+    sage=P2,      sage_mid=C2,     sage_deep=shade(C2, 0.30),     sage_tint=tint(P2, 0.58),
+    lime=_M_03,   lime_mid=mix_hex(C0, C3, 0.50),  lime_deep=shade(mix_hex(C0, C3, 0.50), 0.30), lime_tint=tint(_M_03, 0.55),
+    butter=_M_21, butter_mid=mix_hex(C2, C1, 0.50),butter_deep=shade(mix_hex(C2, C1, 0.50), 0.30),butter_tint=tint(_M_21, 0.55),
+    lavender=P3,  lavender_mid=C3, lavender_deep=shade(C3, 0.32), lavender_tint=tint(P3, 0.58),
+    # Airy soft canvas zones & pure neutral inks
+    zone_aqua=tint(P0, 0.72),
+    zone_cream=tint(P1, 0.76),
+    zone_rose=tint(P3, 0.72),
     ink="#1A1A1A",
     sub="#555555",
 )
 
-# Unified colormaps across all heatmaps, attention maps, coverage maps, and spectrograms (100% from PRIMARY_4)
+# Unified colormaps across all heatmaps, attention maps, coverage maps, and spectrograms (100% from 4-color family)
 ATTN_CMAP = LinearSegmentedColormap.from_list(
     "favor_primary4_attn",
-    ["#FFFFFF", tint(C2, 0.72), C2, grad4(0.84), C3, shade(C3, 0.26)],
+    ["#FFFFFF", tint(P1, 0.45), P1, P2, C2, C3, shade(C3, 0.25)],
 )
 CORR_CMAP = LinearSegmentedColormap.from_list(
     "favor_primary4_corr",
-    [shade(C0, 0.26), C0, tint(C0, 0.65), "#FFFFFF", tint(C3, 0.65), C3, shade(C3, 0.26)],
+    [shade(C0, 0.28), C0, P0, "#FFFFFF", P3, C3, shade(C3, 0.28)],
 )
 SPEC_CMAP = LinearSegmentedColormap.from_list(
     "favor_primary4_spec",
-    ["#FFFFFF", tint(C0, 0.55), C0, C1, C2, C3, shade(C3, 0.22)],
+    ["#FFFFFF", P0, C0, P3, C3, P2, C2, P1],
 )
 COV_CMAP = LinearSegmentedColormap.from_list(
     "favor_primary4_cov",
-    ["#FFFFFF", tint(C0, 0.78), tint(C0, 0.42), C0, shade(C0, 0.26)],
+    ["#FFFFFF", tint(P0, 0.55), P0, C0, shade(C0, 0.28)],
 )
 
-# Shared domain, ring, Sankey, clinical-group, modality-Shapley & t-SNE palettes (100% from PRIMARY_4)
-DOM_COLOR = {"General": C0, "Emotion": shade(C1, 0.14), "Mental health": C3}
-RING_PALETTE = sample_grad4(8, pastel=0.20) + ["#CCCCCC"]
+# Shared domain, ring, Sankey, clinical-group, modality-Shapley & t-SNE palettes (soft pastel fills!)
+DOM_COLOR = {"General": P0, "Emotion": P1, "Mental health": P2}
+RING_PALETTE = [to_hex(PASTEL_CMAP(t)) for t in np.linspace(0.0, 1.0, 8)] + ["#DCDCDC"]
 SANKEY_COL = {
-    "Mental Core": UNI["rose"], "AV Public": UNI["aqua"], "Audio-only": UNI["peach"],
-    "Clinical Core": UNI["rose"], "Affective Cls.": UNI["aqua"], "Regression": UNI["peach"],
+    "Mental Core": P2, "AV Public": P3, "Audio-only": P0,
+    "Clinical Core": P2, "Affective Cls.": P1, "Regression": P0,
 }
 SANKEY_NODE = {
-    "Mental Core": tint(C3, 0.45), "AV Public": tint(C0, 0.45), "Audio-only": tint(C2, 0.45),
-    "Clinical Core": tint(C3, 0.45), "Affective Cls.": tint(C0, 0.45), "Regression": tint(C2, 0.45),
+    "Mental Core": tint(P2, 0.35), "AV Public": tint(P3, 0.35), "Audio-only": tint(P0, 0.35),
+    "Clinical Core": tint(P2, 0.35), "Affective Cls.": tint(P1, 0.35), "Regression": tint(P0, 0.35),
 }
 
-_GRP_6 = sample_grad4(6, pastel=0.18)
+_GRP_6 = [to_hex(PASTEL_CMAP(t)) for t in np.linspace(0.0, 1.0, 6)]
 GRP_COLORS = {
-    "Healthy Control": _GRP_6[0],      # C0 pastel Teal (matches STACK_COLORS[0])
-    "Sleep Problems": _GRP_6[1],       # Teal-Sage pastel (matches STACK_COLORS[1])
-    "Anxiety": _GRP_6[2],              # Sage pastel (matches STACK_COLORS[2])
-    "Suicidal Ideation": _GRP_6[3],    # Apricot pastel (matches STACK_COLORS[3])
-    "Depression": _GRP_6[4],           # Peach-Rose pastel (matches STACK_COLORS[4])
-    "Overall Disorder": _GRP_6[5],     # C3 pastel Coral-Rose (matches STACK_COLORS[5])
+    "Healthy Control": P0,                 # Pastel Sky-Blue
+    "Sleep Problems": mix_hex(P0, P3, 0.5),# Pastel Periwinkle
+    "Anxiety": P1,                         # Pastel Butter-Gold
+    "Suicidal Ideation": P2,               # Pastel Blush-Coral
+    "Depression": mix_hex(P2, P3, 0.45),   # Pastel Lilac-Rose
+    "Overall Disorder": P3,                # Pastel Lavender-Purple
 }
 SHAP_COLORS = {
-    "Facial": UNI["aqua"],     # Primary 0
-    "AV": UNI["sage"],         # Primary 1
-    "Temporal": UNI["peach"],  # Primary 2
-    "Vocal": UNI["rose"],      # Primary 3
+    "Vocal": P0,      # Pastel Sky-Blue (Audio)
+    "Facial": P1,     # Pastel Butter-Gold (Video)
+    "AV": P2,         # Pastel Blush-Coral (AV)
+    "Temporal": P3,   # Pastel Lavender-Purple (Temporal / FaVoR)
 }
 TSNE_CLASS_STYLE = {
     0: ("Clinical Negative", C0),
     1: ("Clinical Positive", shade(C3, 0.22)),
 }
 
-# Unified 12-model, 6-segment stacked-bar, and 16-model palettes sampled strictly from PRIMARY_4
-REF_COLORS = sample_grad4(11, lo=0.0, hi=0.90, pastel=0.14) + [shade(C3, 0.22)]
-STACK_COLORS = sample_grad4(6, pastel=0.18)
-GROUP_COLORS = {"blue": UNI["aqua"], "pink": UNI["rose"], "yellow": UNI["peach"]}
+# Unified 12-model, 6-segment stacked-bar, and 16-model palettes (soft pastel, ZERO olive!)
+REF_COLORS = [to_hex(PASTEL_CMAP(t)) for t in np.linspace(0.0, 0.92, 11)] + [C3]
+STACK_COLORS = [
+    P0,                    # MH-ACC  (Pastel Sky-Blue)
+    tint(P0, 0.38),        # MH-F1   (Lighter Sky-Blue)
+    P1,                    # MH-AUC  (Pastel Butter-Gold)
+    mix_hex(P1, P2, 0.48), # Emo-ACC (Pastel Apricot-Blush)
+    P2,                    # Emo-F1  (Pastel Blush-Coral)
+    P3,                    # Emo-AUC (Pastel Lavender-Purple)
+]
+GROUP_COLORS = {"blue": P0, "pink": P2, "yellow": P1}
 GRAY = dict(text="#1A1A1A", tick="#333333", grid="#BBBBBB", light="#E7E7E7", err="#8C8C8C",
             ph_face="#F6F6F6", ph_edge="#BDBDBD", ph_text="#9A9A9A")
 FS = dict(panel=10, title=6.0, label=6.0, tick=5.3, value=4.6, legend=6.0, small=5.0, tiny=4.2)
@@ -204,13 +222,16 @@ MODELS_35_FULL = [
     "FaVoR (VA)",
 ]
 
-# Extended 16-model palette strictly sampled from PRIMARY_4 gradient (C0 -> C1 -> C2 -> C3 -> deep C3).
-# Order-preserving subsequence of MODELS_35_FULL (Option 2: Modality -> Direct -> DA -> FaVoR).
+# Extended 16-model soft-pastel palette grouped strictly by modality color anchor:
+#   Audio baselines    -> Pastel Sky-Blue        (P0 #C5E1EC -> C0 #8BC3D9)
+#   Video baselines    -> Pastel Butter-Gold     (P1 #F6D69D -> C1 #F1AE3B)
+#   Other AV baselines -> Pastel Blush-Coral     (P2 #FBCBC7 -> C2 #F79893)
+#   Our FaVoR models   -> Pastel Lavender-Purple (P3 #CCCAE2 -> C3 #9A96C9)
 FULL_COLORS = (
-    sample_grad4(5, lo=0.00, hi=0.28, pastel=0.14)      # 5 Audio (Teal -> Teal-Sage)
-    + sample_grad4(4, lo=0.35, hi=0.60, pastel=0.14)    # 4 Video (Sage -> Sage-Apricot)
-    + sample_grad4(4, lo=0.66, hi=0.84, pastel=0.14)    # 4 AV    (Apricot -> Apricot-Rose)
-    + [grad4(0.90, pastel=0.06), C3, shade(C3, 0.24)]   # 3 FaVoR (V, A, VA flagship deep Rose)
+    [tint(P0, 0.45), tint(P0, 0.22), P0, mix_hex(P0, C0, 0.50), C0]   # 5 Audio
+    + [tint(P1, 0.42), tint(P1, 0.20), P1, mix_hex(P1, C1, 0.55)]     # 4 Video
+    + [tint(P2, 0.42), tint(P2, 0.20), P2, mix_hex(P2, C2, 0.55)]     # 4 Other AV
+    + [P3, mix_hex(P3, C3, 0.50), C3]                                 # 3 FaVoR (V, A, VA)
 )
 MODELS_FULL = [
     "Whisper", "AudioMAE", "WavLM", "Emotion2Vec", "WavJEPA (Domain Adaption)",
@@ -810,7 +831,7 @@ def draw_roc_panel(ax, task: str, models, palette=None, alias=None):
         for txt in leg.get_texts():
             if txt.get_text().startswith("FaVoR-VA"):
                 txt.set_fontweight("bold")
-                txt.set_color(UNI["coral_deep"])
+                txt.set_color(UNI["rose_deep"])
 
 
 def _tickfmt(step):

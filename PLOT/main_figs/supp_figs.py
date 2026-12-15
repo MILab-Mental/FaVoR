@@ -37,10 +37,10 @@ SUPP_DIR.mkdir(parents=True, exist_ok=True)
 # Strictly imported from common.py unified Fig. 1b spectrum
 U = C.UNI
 PAL = {
-    "va": U["coral_deep"],       # Signature deep rose-coral
-    "v": U["aqua_deep"],         # Deep aqua-teal
-    "a": U["peach_deep"],        # Warm peach-ochre
-    "green": U["sage_deep"],     # Mint-sage
+    "va": U["rose_deep"],        # Signature deep Lavender-Purple (Our Method)
+    "v": U["peach_deep"],        # Deep Amber-Gold (Video)
+    "a": U["aqua_deep"],         # Deep Sky-Blue (Audio)
+    "green": U["coral_deep"],    # Deep Coral-Pink (Secondary)
     "purple": U["lavender_deep"],# Soft lavender
     "sky": U["aqua_mid"],        # Mid aqua
     "gold": U["butter_deep"],    # Warm butter-gold

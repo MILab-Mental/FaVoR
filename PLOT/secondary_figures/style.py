@@ -74,17 +74,17 @@ SOURCE_DEEP = dict(zip(SOURCE_ORDER, _SRC_DEEP))
 
 # Exact 4 primary anchors for the 4 key models
 MODEL_COLORS = {
-    "favor_va": UNI["rose_deep"],   # Primary 3 (Coral-Rose)
-    "favor_a": UNI["peach_deep"],   # Primary 2 (Apricot)
-    "avhubert": UNI["sage_deep"],   # Primary 1 (Sage)
-    "favor_v": UNI["aqua_deep"],    # Primary 0 (Teal)
+    "favor_va": UNI["rose_deep"],   # Primary 3 (Lavender-Purple — Our Method)
+    "avhubert": UNI["coral_deep"],  # Primary 2 (Coral-Pink — Other AV)
+    "favor_v": UNI["peach_deep"],   # Primary 1 (Amber-Gold — Video)
+    "favor_a": UNI["aqua_deep"],    # Primary 0 (Sky-Blue — Audio)
 }
 
 MODEL_FILLS = {
     "favor_va": UNI["rose"],
-    "favor_a": UNI["peach"],
-    "avhubert": UNI["sage"],
-    "favor_v": UNI["aqua"],
+    "avhubert": UNI["coral"],
+    "favor_v": UNI["peach"],
+    "favor_a": UNI["aqua"],
 }
 
 # 6 clinical task curves sampled strictly along PRIMARY_4 (ordered for high contrast between adjacent lines)
