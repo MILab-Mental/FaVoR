@@ -66,44 +66,56 @@ SOURCE_SHORT = {
     "Healthy Control": "HC",
 }
 
-# Strictly 6 evenly spaced stops along PRIMARY_4 (C3 Coral-Rose -> C2 Apricot -> C1 Sage -> C0 Teal)
-_SRC_PASTEL = C.sample_grad4(6, pastel=0.18)[::-1]
-_SRC_DEEP = C.sample_grad4(6, dark=0.26)[::-1]
-SOURCE_COLORS = dict(zip(SOURCE_ORDER, _SRC_PASTEL))
-SOURCE_DEEP = dict(zip(SOURCE_ORDER, _SRC_DEEP))
+# Clean 6-stop soft pastel + vibrant non-muddy deep accents strictly from our 4-color family
+SOURCE_COLORS = {
+    "Outpatient":      C.P1,                      # Pastel Butter-Gold
+    "Suicide-Risk":    C.mix_hex(C.P1, C.P2, 0.5),# Pastel Apricot-Blush
+    "Detoxification":  C.P2,                      # Pastel Blush-Coral
+    "Rehabilitation":  C.P3,                      # Pastel Lavender-Purple
+    "Screening":       C.mix_hex(C.P3, C.P0, 0.5),# Pastel Periwinkle
+    "Healthy Control": C.P0,                      # Pastel Sky-Blue
+}
+SOURCE_DEEP = {
+    "Outpatient":      UNI["peach_deep"],         # #DC951E Clean Warm Gold
+    "Suicide-Risk":    "#E08452",                 # Clean Apricot
+    "Detoxification":  UNI["coral_deep"],         # #E0716B Clean Coral
+    "Rehabilitation":  UNI["rose_deep"],          # #6961A4 Clean Iris-Lavender
+    "Screening":       "#6C82BA",                 # Clean Periwinkle
+    "Healthy Control": UNI["aqua_deep"],          # #4E96B5 Clean Sky-Blue
+}
 
-# Exact 4 primary anchors for the 4 key models
+# Strictly unified with main Fig. 1–3 FULL_COLOR (3-step purple for FaVoR family + coral for AV-HuBERT!)
 MODEL_COLORS = {
-    "favor_va": UNI["rose_deep"],   # Primary 3 (Lavender-Purple — Our Method)
-    "avhubert": UNI["coral_deep"],  # Primary 2 (Coral-Pink — Other AV)
-    "favor_v": UNI["peach_deep"],   # Primary 1 (Amber-Gold — Video)
-    "favor_a": UNI["aqua_deep"],    # Primary 0 (Sky-Blue — Audio)
+    "favor_va": C.FULL_COLOR["FaVoR (VA)"],  # #6961A4 Deep Iris-Lavender
+    "favor_a":  C.FULL_COLOR["FaVoR (A)"],   # #9A96C9 Primary Lavender
+    "favor_v":  "#ABA5D8",                   # Crisp Light-Medium Lavender (matches #C6C3E3 bar)
+    "avhubert": UNI["coral_deep"],           # #E0716B Coral (Other AV)
 }
 
 MODEL_FILLS = {
-    "favor_va": UNI["rose"],
-    "avhubert": UNI["coral"],
-    "favor_v": UNI["peach"],
-    "favor_a": UNI["aqua"],
+    "favor_va": C.FULL_COLOR["FaVoR (VA)"],  # #6961A4
+    "favor_a":  C.FULL_COLOR["FaVoR (A)"],   # #9A96C9
+    "favor_v":  C.FULL_COLOR["FaVoR (V)"],   # #C6C3E3
+    "avhubert": C.P2,                        # #FBCBC7 Pastel Coral
 }
 
-# 6 clinical task curves sampled strictly along PRIMARY_4 (ordered for high contrast between adjacent lines)
+# 6 crisp non-muddy clinical task curves strictly from the 4-color family
 TASK_COLORS = [
-    C.grad4(1.00, dark=0.22),  # Overall disorder (Deep Rose)
-    C.grad4(0.00, dark=0.24),  # SCL-90 global    (Deep Teal)
-    C.grad4(0.76, dark=0.22),  # MINI / Suicidal  (Deep Apricot-Rose)
-    C.grad4(0.56, dark=0.28),  # DSM-5 suicidal   (Deep Warm Apricot)
-    C.grad4(0.32, dark=0.30),  # Dual depr.       (Deep Sage)
-    C.grad4(0.14, dark=0.26),  # Clin. depr.      (Deep Teal-Sage)
+    UNI["rose_deep"],   # Overall disorder  (#6961A4 Deep Iris-Lavender)
+    UNI["aqua_deep"],   # SCL-90 global     (#4E96B5 Clean Sky-Blue)
+    UNI["coral_deep"],  # MINI / Suicidal   (#E0716B Clean Coral)
+    UNI["peach_deep"],  # DSM-5 suicidal    (#DC951E Clean Warm Gold)
+    C.C3,               # Dual depr.        (#9A96C9 Primary Lavender)
+    "#6C82BA",          # Clin. depr.       (Periwinkle)
 ]
 
-INK = UNI["ink"]            # #1A1A1A
-MUTED = UNI["sub"]          # #555555
-TICK_COL = "#333333"
-EDGE_COL = "#333333"
-GRID = "#D8D8D8"
-SPINE = "#222222"
-BAND_BG = UNI["zone_cream"]
+INK = UNI["ink"]            # #1C2029
+MUTED = UNI["sub"]          # #525A6A
+TICK_COL = "#3A3F4B"
+EDGE_COL = "#4A4E5A"
+GRID = "#E2DFEC"
+SPINE = "#3A3F4B"
+BAND_BG = "#F4F1FA"         # Soft pale lavender matching updated Fig. 1 ed2!
 
 # Print-native 180 mm typography: crisp, dense, strictly >= 5.1 pt (PASSES >= 5.0 pt Nature gate)
 FS = {

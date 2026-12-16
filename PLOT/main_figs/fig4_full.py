@@ -105,30 +105,30 @@ def _draw_panel_a_spatial_queries(cv, summary: dict):
                         bbox=dict(boxstyle="square,pad=0.16", fc="#222222", ec="none", alpha=0.68))
         cv.text(x0 + cell / 2, y_bot + cell + 24, name, fontsize=5.6, weight="normal", color="#1A1A1A")
 
-    # Clean right-side specialization summary card spanning x: 1102..1906
+    # Clean right-side specialization summary card (soft lavender card matching Fig. 1 ed2!)
     lx0, ly0, lx1, ly1 = x_start + 4 * cell + 3 * gap + 34, y_top, 1906, y_bot + cell
-    cv.px.add_patch(
-        Rectangle((lx0, ly0), lx1 - lx0, ly1 - ly0, fc="#4D545A", ec="none", zorder=1)
-    )
+    cv.rounded(lx0, ly0, lx1, ly1, fc="#F3EEF9", ec="#D5CEE6", r=14, lw=0.75, z=1)
+    cv.rounded(lx0, ly0, lx1, ly0 + 78, fc="#E7E1F3", ec="none", r=14, lw=0.0, z=2)
+    cv.px.add_patch(Rectangle((lx0, ly0 + 44), lx1 - lx0, 34, fc="#E7E1F3", ec="none", zorder=2))
     leg_items = [
-        (C.C1, f"Q1  Upper face / brow mass ({reg['Q1']['upper']*100:.0f}%)"),
-        (C.C0, f"Q2  Mid-face / periorbital mass ({reg['Q2']['center']*100:.0f}%)"),
-        (C.C3, f"Q3  Lower face / mouth mass ({reg['Q3']['lower']*100:.0f}%)"),
-        (C.C2, f"Q4  Global / peripheral head posture ({reg['Q4']['border']*100:.0f}%)"),
+        (C.P1, C.UNI["peach_deep"], f"Q1  Upper face / brow mass ({reg['Q1']['upper']*100:.0f}%)"),
+        (C.P0, C.UNI["aqua_deep"],  f"Q2  Mid-face / periorbital mass ({reg['Q2']['center']*100:.0f}%)"),
+        (C.P3, C.UNI["rose_deep"],  f"Q3  Lower face / mouth mass ({reg['Q3']['lower']*100:.0f}%)"),
+        (C.P2, C.UNI["coral_deep"], f"Q4  Global / peripheral head posture ({reg['Q4']['border']*100:.0f}%)"),
     ]
-    cv.px.text(lx0 + 34, ly0 + 44, "Cohort-level spatial query specialization (n = 17,530 clips)",
-               fontsize=5.55, fontweight="bold", color="white", ha="left", va="center", zorder=3)
-    for k, (col, txt) in enumerate(leg_items):
-        ry = ly0 + 106 + k * 60
-        cv.px.add_patch(Rectangle((lx0 + 34, ry - 14), 28, 28, fc=col, ec="none", zorder=3))
-        cv.px.text(lx0 + 78, ry, txt, fontsize=5.2, color="#F2F2F2", ha="left", va="center", zorder=3)
-    cv.px.plot([lx0 + 34, lx1 - 34], [ly0 + 332, ly0 + 332], color="#8A9298", lw=0.65, zorder=3)
-    cv.px.text(lx0 + 34, ly0 + 372, f"Mean squared off-diagonal query overlap: {qc['spatial_query_mean_offdiag_sq']:.3f}",
-               fontsize=5.1, color="#E8ECEF", ha="left", va="center", zorder=3)
-    cv.px.text(lx0 + 34, ly0 + 412, f"Zero-shot 68-point facial geometry correlation: r = {qc['face_geom_pred_r_mean']:.3f}",
-               fontsize=5.1, color="#E8ECEF", ha="left", va="center", zorder=3)
-    cv.px.text(lx0 + 34, ly0 + 448, "Representative open-source expressive frames: RAVDESS",
-               fontsize=4.8, style="italic", color="#CBD2D8", ha="left", va="center", zorder=3)
+    cv.px.text(lx0 + 30, ly0 + 39, "Cohort-level spatial query specialization (n = 17,530 clips)",
+               fontsize=5.55, fontweight="bold", color="#1C2029", ha="left", va="center", zorder=3)
+    for k, (fc_q, ec_q, txt) in enumerate(leg_items):
+        ry = ly0 + 116 + k * 56
+        cv.rounded(lx0 + 30, ry - 14, lx0 + 58, ry + 14, fc=fc_q, ec=ec_q, r=5, lw=0.7, z=3)
+        cv.px.text(lx0 + 74, ry, txt, fontsize=5.2, color="#1C2029", ha="left", va="center", zorder=3)
+    cv.px.plot([lx0 + 30, lx1 - 30], [ly0 + 328, ly0 + 328], color="#CFC9E0", lw=0.75, zorder=3)
+    cv.px.text(lx0 + 30, ly0 + 366, f"Mean squared off-diagonal query overlap: {qc['spatial_query_mean_offdiag_sq']:.3f}",
+               fontsize=5.1, color="#2D3240", ha="left", va="center", zorder=3)
+    cv.px.text(lx0 + 30, ly0 + 406, f"Zero-shot 68-point facial geometry correlation: r = {qc['face_geom_pred_r_mean']:.3f}",
+               fontsize=5.1, color="#2D3240", ha="left", va="center", zorder=3)
+    cv.px.text(lx0 + 30, ly0 + 444, "Representative open-source expressive frames: RAVDESS",
+               fontsize=4.8, style="italic", color="#5B6375", ha="left", va="center", zorder=3)
 
 
 def main():
@@ -203,7 +203,7 @@ def main():
     for ch_k, _ in ch_order:
         vals = np.array([summary["shap_analysis"][t]["modality_shap_auc_gain"][ch_k] * 100.0 for t in shap_tasks])
         ax_c.bar(xs_c, vals, width=0.58, bottom=bottoms, color=SHAP_COLORS[ch_k],
-                 ec="#333333", lw=0.45, zorder=3)
+                 ec=C.darken(SHAP_COLORS[ch_k], 0.72), lw=0.50, zorder=3)
         bottoms += vals
     for ti, t in enumerate(shap_tasks):
         auc_pct = summary["shap_analysis"][t]["oof_auc_behavioral"] * 100.0
@@ -258,8 +258,8 @@ def main():
         if gi > 0:
             ax_d.axvline(gi - 0.5, color="#BBBBBB", ls=(0, (3, 3)), lw=0.5, zorder=1)
         cx0 = x0_d + gi * cell_w
-        cv.px.add_patch(Rectangle((cx0, hdr_y), cell_w, y0_d - hdr_y, fc=C.GRAY["light"],
-                                  ec="#222222", lw=0.6, zorder=2))
+        cv.px.add_patch(Rectangle((cx0, hdr_y), cell_w, y0_d - hdr_y, fc="#EAE6F5",
+                                  ec="#C4BED8", lw=0.6, zorder=2))
         cv.text(cx0 + cell_w / 2, (hdr_y + y0_d) / 2, hdr_txt, fontsize=5.3, color="#1A1A1A", zorder=3)
 
     C.sig_bracket(ax_d, 0, 2, 0.34, 0.04, 4.6e-12, fontsize=4.8)
@@ -281,17 +281,23 @@ def main():
     traj_vdb = summary["temporal_trajectory"]["trajectories"]["vocal_dyn_db"]
     auc_tot = summary["temporal_trajectory"]["oof_frozen_probe_auc"]["RESULT_total"]
 
+    traj_line_col = {
+        "Healthy Control": C.UNI["aqua_deep"],
+        "Depression": C.UNI["rose_deep"],
+        "Anxiety": C.UNI["peach_deep"],
+        "Suicidal Ideation": C.UNI["coral_deep"],
+    }
     ax_e.axhline(0.0, color="#999999", lw=0.6, ls=(0, (3, 3)), zorder=1)
     for gname in traj_grps:
         m8 = np.asarray(traj_vdb[gname]["mean_8"])
         s8 = np.asarray(traj_vdb[gname]["sem_8"])
         rel8 = m8 - m8[0]
         c = GRP_COLORS[gname]
-        c_line = C.darken(c, 0.84)
+        c_line = traj_line_col[gname]
         is_main = gname in ("Healthy Control", "Depression")
-        ax_e.plot(xs_t, rel8, color=c_line, lw=1.60 if is_main else 1.15, marker="o", ms=3.4 if is_main else 2.8,
-                  mfc=c, mec=C.darken(c, 0.68), mew=0.55, label=gname, zorder=5 if is_main else 3)
-        ax_e.fill_between(xs_t, rel8 - s8, rel8 + s8, color=c, alpha=0.18, lw=0, zorder=2)
+        ax_e.plot(xs_t, rel8, color=c_line, lw=1.60 if is_main else 1.20, marker="o", ms=3.4 if is_main else 2.8,
+                  mfc=c, mec=c_line, mew=0.65, label=gname, zorder=5 if is_main else 3)
+        ax_e.fill_between(xs_t, rel8 - s8, rel8 + s8, color=c, alpha=0.22, lw=0, zorder=2)
 
     hc_dle = traj_vdb["Healthy Control"]["late_minus_early"]
     dp_dle = traj_vdb["Depression"]["late_minus_early"]

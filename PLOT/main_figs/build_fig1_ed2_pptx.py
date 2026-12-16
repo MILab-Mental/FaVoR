@@ -357,40 +357,45 @@ def export_radar_10axis_science(dst: Path) -> None:
     ax.set_aspect("equal")
     ax.axis("off")
 
-    # RADAR-style soft circular lavender disc + circular/polygonal concentric rings
+    # RADAR-style whisper-light circular backdrop disc + fine concentric rings
     th_c = np.linspace(0, 2 * np.pi, 240)
-    ax.fill(np.cos(th_c) * 1.0, np.sin(th_c) * 1.0, color="#F0EDF7", zorder=0, lw=0)
+    ax.fill(np.cos(th_c) * 1.0, np.sin(th_c) * 1.0, color="#F9F8FD", zorder=0, lw=0)
     rings = np.linspace(0.2, 1.0, 5)
     for i, r in enumerate(rings):
         is_out = (i == len(rings) - 1)
         ax.plot(np.cos(th_c) * r, np.sin(th_c) * r,
-                color="#B8B2D0" if is_out else "#D4D0E2", lw=1.0 if is_out else 0.55, zorder=1)
+                color="#B8B2D0" if is_out else "#DDD9EA", lw=0.78 if is_out else 0.42, zorder=1)
     for j in range(k):
-        ax.plot([0, cx[j]], [0, cy[j]], color="#CCC7DC", lw=0.55, zorder=1)
+        ax.plot([0, cx[j]], [0, cy[j]], color="#D5D1E4", lw=0.42, zorder=1)
 
-    # Plot 13 baselines cleanly first (subtle translucent curves, zero clutter)
+    # Whisper-light FaVoR-VA fill STRICTLY UNDER baselines (zorder=1.4) so it NEVER obscures baseline curves!
+    va_vals_0 = series["FaVoR (VA)"]
+    r_va0 = np.array([(v - lo) / (hi - lo) if np.isfinite(v) else np.nan for v, (lo, hi) in zip(va_vals_0, rng)])
+    ax.fill(np.r_[r_va0 * cx, r_va0[0] * cx[0]], np.r_[r_va0 * cy, r_va0[0] * cy[0]],
+            color=C.FULL_COLOR["FaVoR (VA)"], alpha=0.075, lw=0, zorder=1.4)
+
+    # Plot 13 baselines cleanly as crisp fine colored threads (clearly legible, never muddy!)
     for m in C.MODELS_FULL:
         if m.startswith("FaVoR"):
             continue
         vals = series[m]
         r = np.array([(v - lo) / (hi - lo) if np.isfinite(v) else np.nan for v, (lo, hi) in zip(vals, rng)])
         xs, ys = np.r_[r * cx, r[0] * cx[0]], np.r_[r * cy, r[0] * cy[0]]
-        ax.plot(xs, ys, color=C.FULL_COLOR[m], lw=0.85, alpha=0.58, zorder=2)
+        ax.plot(xs, ys, color=C.radar_line_color(m), lw=0.58, alpha=0.80, solid_joinstyle="round", zorder=2.4)
 
-    # Plot 3 FaVoR models with RADAR-style luminous pastel fills & crisp outlines!
+    # Plot 3 FaVoR models with sleek refined strokes (NO stacked heavy shadows!)
     fav_styles = [
-        ("FaVoR (A)", HEX["blue"], HEX["d_blue"], 0.14, 1.55, 3.0),
-        ("FaVoR (V)", HEX["gold"], HEX["d_gold"], 0.14, 1.55, 3.2),
-        ("FaVoR (VA)", HEX["purple"], HEX["d_purple"], 0.30, 2.25, 4.0),
+        ("FaVoR (V)",  C.radar_line_color("FaVoR (V)"),  0.95, 3.2),
+        ("FaVoR (A)",  C.radar_line_color("FaVoR (A)"),  1.05, 3.5),
+        ("FaVoR (VA)", C.radar_line_color("FaVoR (VA)"), 1.35, 4.2),
     ]
-    for m, fc_fill, ec_line, f_alp, lw_m, zo in fav_styles:
+    for m, ec_line, lw_m, zo in fav_styles:
         vals = series[m]
         r = np.array([(v - lo) / (hi - lo) if np.isfinite(v) else np.nan for v, (lo, hi) in zip(vals, rng)])
         xs, ys = np.r_[r * cx, r[0] * cx[0]], np.r_[r * cy, r[0] * cy[0]]
-        ax.fill(xs, ys, color=fc_fill, alpha=f_alp, lw=0, zorder=zo - 0.4)
-        ax.plot(xs, ys, color=ec_line, lw=lw_m, zorder=zo)
+        ax.plot(xs, ys, color=ec_line, lw=lw_m, solid_joinstyle="round", zorder=zo)
         if m == "FaVoR (VA)":
-            ax.scatter(r * cx, r * cy, s=16, fc=HEX["white"], ec=ec_line, lw=1.2, zorder=zo + 0.5)
+            ax.scatter(r * cx, r * cy, s=9.5, fc=HEX["white"], ec=ec_line, lw=0.85, zorder=zo + 0.5)
 
     # Print FaVoR-VA score right beside outer vertex + RADAR-style colored boxed axis labels!
     va_vals = series["FaVoR (VA)"]
@@ -403,7 +408,7 @@ def export_radar_10axis_science(dst: Path) -> None:
             cx[j] * pad_r, cy[j] * pad_r, lbl,
             ha="center", va="center", fontsize=6.6, fontweight="bold", color="#222530",
             linespacing=1.05, zorder=8,
-            bbox=dict(boxstyle="round,pad=0.22,rounding_size=0.18", fc="#FFFFFF", ec=bcol, lw=1.05),
+            bbox=dict(boxstyle="round,pad=0.22,rounding_size=0.18", fc="#FFFFFF", ec=bcol, lw=0.95),
         )
 
     ax.set(xlim=(-1.72, 1.72), ylim=(-1.50, 1.50))
@@ -419,14 +424,20 @@ def export_radar_10axis_science(dst: Path) -> None:
         for x, m in zip(xs, mlist):
             is_fav = m.startswith("FaVoR")
             col = C.FULL_COLOR[m]
-            ec_c = (HEX["d_purple"] if m == "FaVoR (VA)" else (HEX["d_gold"] if m == "FaVoR (V)" else HEX["d_blue"])) if is_fav else col
+            ec_c = C.darken(col, 0.78) if is_fav else C.radar_line_color(m)
             lax.add_patch(Rectangle((x, ry - 0.26), 2.5, 0.52,
                                     fc=col if is_fav else "white",
-                                    ec=ec_c, lw=1.45 if is_fav else 1.25))
+                                    ec=ec_c, lw=1.25 if is_fav else 1.05))
             lbl = C.short(m, C.FULL_ALIAS)
             lax.text(x + 3.1, ry, lbl, va="center", ha="left", fontsize=6.7,
                      fontweight="bold" if is_fav else "normal",
-                     color=ec_c if is_fav else "#1C2029")
+                     color=C.UNI["rose_deep"] if is_fav else "#1C2029")
+    # Save TRUE VECTOR PDF + SVG (with glyph paths for cross-platform PPTX) + high-DPI PNG fallback!
+    pdf_dst = dst.with_suffix(".pdf")
+    svg_dst = dst.with_suffix(".svg")
+    fig.savefig(pdf_dst, transparent=True, bbox_inches="tight", pad_inches=0.02)
+    with plt.rc_context({"svg.fonttype": "path"}):
+        fig.savefig(svg_dst, transparent=True, bbox_inches="tight", pad_inches=0.02)
     _save_fig_tight(fig, dst, dpi=380)
 
 
@@ -665,32 +676,60 @@ def export_media_and_microvisuals() -> None:
     t_s.set_path_effects([pe.withStroke(linewidth=4.0, foreground="#FFFFFF")])
     _save_fig_tight(fig, ELEM_DIR / "elem_vs_badge.png", dpi=360)
 
-    # 11. Crops for fig1_full.pptx (current layout)
+    # 11. Exact 1:1 high-DPI crops from fig1_full.pdf for fig1_full.pptx (preserving pixel-exact alignment!)
     tmp_png = ROOT / "ai_cache/fig1_full_crop_src.png"
     subprocess.run(
-        ["pdftoppm", "-png", "-r", "300", "-singlefile", str(OUT_DIR / "fig1_full.pdf"), str(tmp_png.with_suffix(""))],
+        ["pdftoppm", "-png", "-r", "320", "-singlefile", str(OUT_DIR / "fig1_full.pdf"), str(tmp_png.with_suffix(""))],
         check=True,
     )
     im_full = Image.open(tmp_png).convert("RGBA")
     W_f2, H_f2 = im_full.size
-    im_full.crop((int(W_f2 * 1135 / 1899), int(H_f2 * 715 / 2320),
-                  int(W_f2 * 1895 / 1899), int(H_f2 * 1585 / 2320))).save(ELEM_DIR / "ed2_donuts_corpora.png")
-    im_full.crop((int(W_f2 * 15 / 1899), int(H_f2 * 1625 / 2320),
-                  int(W_f2 * 985 / 1899), int(H_f2 * 2315 / 2320))).save(ELEM_DIR / "ed2_sankey_28tasks.png")
 
-    # 3 existing clinical illustrations for fig1_full.pptx (keep clean cropped copies)
+    def _crop_rel(x0, y0, x1, y1, dst_name, transparent_white=True):
+        sub = im_full.crop((int(W_f2 * x0 / 1899), int(H_f2 * y0 / 2320),
+                            int(W_f2 * x1 / 1899), int(H_f2 * y1 / 2320)))
+        if transparent_white:
+            arr = np.array(sub)
+            bg = (arr[:, :, 0] > 249) & (arr[:, :, 1] > 249) & (arr[:, :, 2] > 249)
+            arr[bg, 3] = 0
+            sub = Image.fromarray(arr, mode="RGBA")
+        sub.save(ELEM_DIR / dst_name)
+
+    _crop_rel(1135, 705, 1895, 1590, "ed2_donuts_corpora.png", transparent_white=True)
+    _crop_rel(10, 1625, 985, 2315, "ed2_sankey_28tasks.png", transparent_white=True)
+    _crop_rel(990, 1580, 1892, 2318, "fig1_cur_radar.png", transparent_white=True)
+    # Panel a crisp embedded micro-visuals (matching fig1_full.pdf 1:1)
+    _crop_rel(54, 382, 266, 462, "cur_thumb_gen.png", transparent_white=False)
+    _crop_rel(344, 384, 560, 454, "cur_thumb_emo.png", transparent_white=False)
+    _crop_rel(634, 388, 852, 454, "cur_thumb_mh.png", transparent_white=False)
+    _crop_rel(1265, 134, 1500, 336, "cur_circumplex.png", transparent_white=True)
+    # Panel d real input strips (Global 6s & Local 2x2s masked)
+    _crop_rel(742, 1054, 924, 1148, "cur_d_global.png", transparent_white=False)
+    _crop_rel(935, 1054, 1117, 1148, "cur_d_local.png", transparent_white=False)
+
+    # 3 existing clinical illustrations for fig1_full.pptx — preserve their native RGBA alpha (NO black bg!)
     for src_fn, dst_fn in [("采集v3.png", "clinic_reading.png"),
                            ("自评量表v5.png", "clinic_scales.png"),
                            ("面诊v3.png", "clinic_diagnosis.png")]:
         im_c = Image.open(LOCAL_MAT / src_fn).convert("RGBA")
-        _remove_white_bg_floodfill(im_c, thresh=245, pad=4).save(ELEM_DIR / dst_fn)
+        arr_c = np.array(im_c)
+        ys_c, xs_c = np.where(arr_c[:, :, 3] > 15)
+        if len(ys_c) > 0:
+            im_c = im_c.crop((max(0, int(xs_c.min()) - 4), max(0, int(ys_c.min()) - 4),
+                              min(arr_c.shape[1], int(xs_c.max()) + 5), min(arr_c.shape[0], int(ys_c.max()) + 5)))
+        im_c.save(ELEM_DIR / dst_fn)
 
 
 def generate_all_elements() -> None:
     ELEM_DIR.mkdir(parents=True, exist_ok=True)
-    # Clean directory so ONLY actually used elements remain in OUTPUT/figs/主图/元素/
+    # Clean stale files while preserving standalone user illustrations (*_pastel.png, char_*_2/3.png)
+    keep_extra = {
+        "char_senior_2.png", "char_senior_3.png",
+        "char_junior_2.png", "char_junior_3.png",
+        "char_attending_2.png", "char_attending_3.png",
+    }
     for f in list(ELEM_DIR.iterdir()):
-        if f.is_file():
+        if f.is_file() and not f.name.endswith("_pastel.png") and f.name not in keep_extra:
             f.unlink()
     extract_generated_illustrations()
     export_polar_30corpora(ELEM_DIR / "ed2_polar_30corpora.png")
@@ -1368,12 +1407,53 @@ def build_fig1_ed2() -> Path:
 
 
 # =============================================================================
-# 5. Build fig1_full.pptx (Editable Current Layout a-g)
+# 5. Build fig1_full.pptx (1:1 Pixel-Aligned Editable Reconstruction of fig1_full.pdf)
 # =============================================================================
 
+def _add_colored_ds_box(sl, x, y, w, h, ds_rows, mod_map, av_col, aud_col, fs=5.8):
+    """Add multi-line centered dataset list with per-dataset modality color (editable PPTX text!)."""
+    tb = sl.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    _strip_shadow(tb)
+    tf = tb.text_frame
+    tf.clear()
+    tf.word_wrap = False
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = Inches(0.01)
+    for r_i, items in enumerate(ds_rows):
+        p = tf.paragraphs[0] if r_i == 0 else tf.add_paragraph()
+        p.alignment = PP_ALIGN.CENTER
+        p.line_spacing = 1.28
+        p.space_before = p.space_after = Pt(0)
+        for idx_it, nm in enumerate(items):
+            if idx_it > 0:
+                r_dot = p.add_run()
+                r_dot.text = " · "
+                r_dot.font.name = "Arial"; r_dot.font.size = Pt(fs); r_dot.font.color.rgb = rgb("#888888")
+            r = p.add_run()
+            r.text = nm
+            r.font.name = "Arial"
+            r.font.size = Pt(fs)
+            col = av_col if mod_map.get(nm, "A") == "AV" else aud_col
+            r.font.color.rgb = rgb(col)
+
+
+def _add_trapezoid_with_dots(sl, x, y, w, h, fc, c1, c2, taper=0.14):
+    """Exact fig1_full.pdf downward tapered trapezoid + subtle 3-layer node dots (editable PPTX!)."""
+    add_poly(sl, [(x, y), (x + w, y), (x + w * (1 - taper), y + h), (x + w * taper, y + h)],
+             fc=fc, ec=None)
+    for li, (fy, n, col) in enumerate([(0.22, 5, c1), (0.50, 4, "#9A9A9A"), (0.78, 3, c2)]):
+        pad = w * (0.15 + taper * fy)
+        d = min(w, h) * 0.085
+        for lx in np.linspace(x + pad, x + w - pad, n):
+            add_box(sl, lx - d / 2, y + h * fy - d / 2, d, d, fc=col, ec=HEX["white"], lw=0.35,
+                    shape_type=MSO_SHAPE.OVAL)
+
+
 def build_fig1_current_pptx() -> Path:
+    """1:1 coordinate-aligned editable PowerPoint mirror of OUTPUT/figs/主图/fig1_full.pdf."""
     prs = Presentation()
-    W, H = 10.0, 12.22
+    S = 10.0 / 1899.0  # Exact pixel -> inch scale from fig1_full.py (1899 x 2320)
+    W, H = 1899 * S, 2320 * S
     prs.slide_width = Inches(W)
     prs.slide_height = Inches(H)
     sl = prs.slides.add_slide(prs.slide_layouts[6])
@@ -1381,98 +1461,235 @@ def build_fig1_current_pptx() -> Path:
     bg.fill.solid()
     bg.fill.fore_color.rgb = rgb("#FFFFFF")
 
-    add_panel_letter(sl, "a", 0.06, 0.04)
-    add_box(sl, 0.12, 0.16, 4.74, 3.38, fc=HEX["z_blue"], ec=HEX["border"], lw=0.85,
-            dash=MSO_LINE_DASH_STYLE.DASH, radius=0.03)
-    add_text(sl, 0.18, 0.22, 4.62, 0.24, "Private Clinical Data Acquisition (N = 1,208)", fs=9.2, bold=True)
-    for idx, (fn, cap) in enumerate([("clinic_reading.png", "AV Reading Task"),
-                                     ("clinic_scales.png", "Self-Report Scales"),
-                                     ("clinic_diagnosis.png", "DSM-5 Diagnosis")]):
-        cx = 0.24 + idx * 1.54
-        add_box(sl, cx, 0.48, 1.42, 1.12, fc=HEX["white"], ec=HEX["border"], lw=0.7, radius=0.08)
-        add_pic_fit(sl, ELEM_DIR / fn, cx + 0.08, 0.52, 1.26, 0.82)
-        add_text(sl, cx, 1.35, 1.42, 0.22, cap, fs=6.8, bold=True)
-        if idx < 2:
-            add_line_arrow(sl, cx + 1.43, 1.04, cx + 1.53, 1.04, color=HEX["d_coral"], lw=1.4, end_size="sm")
+    U = C.UNI
+    px = lambda v: v * S  # noqa: E731
 
-    add_text(sl, 0.18, 1.66, 4.62, 0.22, "Open Multimodal Datasets (29 Public Corpora)", fs=8.4, bold=True)
-    pillars = [
-        ("General AV & Speech (9)", HEX["z_blue"], HEX["d_blue"], "VoxTube · VoxCeleb\nCNCVS1-3 · MAGICDATA\nAISHELL-1 · CNC-AV · HDTF"),
-        ("Open Emotion (14)", HEX["z_gold"], HEX["d_gold"], "MER242526 · MER2023\nESD · M3ED · EmotionTalk\nIEMOCAP · CREMA-D · RAVDESS"),
-        ("Open Mental Health (6)", HEX["z_blush"], HEX["d_coral"], "PDCH · CMDC\nAndroids · AVEC2014\nMODMA · EATD"),
-    ]
-    for idx, (ttl, zc, dc, body) in enumerate(pillars):
-        px = 0.24 + idx * 1.54
-        add_box(sl, px, 1.92, 1.42, 1.52, fc=HEX["white"], ec=HEX["border"], lw=0.7, radius=0.07)
-        add_box(sl, px + 0.06, 1.98, 1.30, 0.26, fc=zc, ec=None, radius=0.10, text=ttl, fs=6.2, bold=True, color=dc)
-        add_text(sl, px + 0.06, 2.30, 1.30, 1.08, body, fs=6.0, color=HEX["sub"])
+    # Panel letters at EXACT fig1_full.py pixel positions!
+    for ch, lx, ly in [("a", 2, 4), ("b", 2, 695), ("c", 720, 695), ("d", 720, 1004),
+                       ("e", 1132, 695), ("f", 2, 1610), ("g", 1000, 1610)]:
+        add_text(sl, px(lx), px(ly), 0.28, 0.26, ch, fs=12.5, bold=True, color="#111111", align=PP_ALIGN.LEFT)
 
-    add_pic_fit(sl, ELEM_DIR / "illu_favor_emblem.png", 5.14, 1.22, 1.24, 1.24)
-    add_line_arrow(sl, 4.88, 1.84, 5.12, 1.84, color=HEX["d_purple"], lw=1.8, end_size="sm")
-    add_line_arrow(sl, 6.38, 1.84, 6.62, 1.84, color=HEX["d_purple"], lw=1.8, end_size="sm")
+    # =========================================================================
+    # PANEL a (EXACT schematics.py:draw_fig1_panel_a coordinates!)
+    # =========================================================================
+    # Left & right dashed gradient outer cards
+    add_box(sl, px(18), px(18), px(867), px(657), grad=(U["zone_aqua"], U["sage_tint"]), grad_ang=0,
+            ec="#D8D8D8", lw=0.75, dash=MSO_LINE_DASH_STYLE.DASH, radius=0.04)
+    add_box(sl, px(1210), px(18), px(669), px(657), grad=(U["peach_tint"], U["rose_tint"]), grad_ang=0,
+            ec="#D8D8D8", lw=0.75, dash=MSO_LINE_DASH_STYLE.DASH, radius=0.04)
 
-    add_box(sl, 6.64, 0.16, 3.24, 3.38, fc=HEX["z_lilac"], ec=HEX["border"], lw=0.85,
-            dash=MSO_LINE_DASH_STYLE.DASH, radius=0.03)
-    add_text(sl, 6.72, 0.22, 3.08, 0.24, "Downstream Tasks (28 Core)", fs=9.2, bold=True)
-    dt_cards = [
-        (6.76, 0.54, "Affective Categories", HEX["p_gold"], "7 discrete emotion &\n23-label open-set"),
-        (8.34, 0.54, "Affective Intensity", HEX["p_blue"], "6 valence, arousal,\ndominance & intensity"),
-        (6.76, 2.04, "Psychiatric Syndromes", HEX["p_coral"], "Depression · Anxiety\nSuicidal · Sleep & Somatic"),
-        (8.34, 2.04, "Clinical Risk Screening", HEX["p_purple"], "Calibrated probability\n90% spec./sens. triage"),
-    ]
-    for dx, dyy, ttl, fc, body in dt_cards:
-        add_box(sl, dx, dyy, 1.44, 1.36, fc=HEX["white"], ec=HEX["border"], lw=0.75, radius=0.08)
-        add_box(sl, dx + 0.08, dyy + 0.10, 1.28, 0.28, fc=fc, ec=None, radius=0.10, text=ttl, fs=6.4, bold=True)
-        add_text(sl, dx + 0.08, dyy + 0.46, 1.28, 0.80, body, fs=6.4, color=HEX["sub"])
-
-    add_panel_letter(sl, "b", 0.06, 3.62)
-    add_pic_fit(sl, ELEM_DIR / "ed2_polar_30corpora.png", 0.08, 3.76, 3.72, 4.52)
-
-    add_panel_letter(sl, "c", 3.80, 3.62)
-    add_text(sl, 3.96, 3.66, 1.94, 0.22, "Data Partitioning & Evaluation", fs=7.6, bold=True)
-    splits = [
-        ("General\n(9)", HEX["z_blue"], HEX["d_blue"], None),
-        ("Public\nTrain", HEX["z_gold"], HEX["d_gold"], None),
-        ("Public\nTest", HEX["p_gold"], HEX["d_gold"], None),
-        ("Clinical\nTrain", HEX["z_blush"], HEX["d_coral"], None),
-        ("Clinical\nInternal", HEX["p_coral"], HEX["d_coral"], None),
-        ("Clinical\nExternal", HEX["z_lilac"], HEX["d_purple"], MSO_LINE_DASH_STYLE.DASH),
-    ]
-    for i, (lbl, fc, ec, dsh) in enumerate(splits):
-        sx = 3.84 + i * 0.345
-        add_box(sl, sx, 3.94, 0.33, 0.48, fc=fc, ec=ec, lw=0.75, dash=dsh, radius=0.05,
-                text=lbl, fs=4.4, bold=True, margin=0.005)
-    for i, (lbl, g1, g2, ec) in enumerate([
-        ("Pretrain", HEX["z_blue"], HEX["z_gold"], HEX["d_blue"]),
-        ("Fine-tune", HEX["z_gold"], HEX["z_blush"], HEX["sub"]),
-        ("Evaluation", HEX["p_coral"], HEX["p_purple"], HEX["d_purple"]),
+    # Clinical Data Acquisition (top-left)
+    add_text(sl, px(36), px(26), px(830), px(30), "Private Clinical Data Acquisition (N = 1,208)",
+             fs=8.4, bold=True, color=HEX["ink"])
+    for i, (sx0, sx1, fn, lbl) in enumerate([
+        (36, 286, "clinic_reading.png", "AV Reading Task"),
+        (326, 576, "clinic_scales.png", "Self-Report Scales"),
+        (616, 866, "clinic_diagnosis.png", "DSM-5 Diagnosis"),
     ]):
-        sx = 3.88 + i * 0.68
-        add_box(sl, sx, 4.78, 0.60, 0.36, grad=(g1, g2), ec=ec, lw=0.85, radius=0.10, text=lbl, fs=6.4, bold=True)
+        add_box(sl, px(sx0), px(62), px(sx1 - sx0), px(216), fc=HEX["white"], ec="#DDDDDD", lw=0.65, radius=0.06)
+        add_pic_fit(sl, ELEM_DIR / fn, px(sx0 + 10), px(68), px(sx1 - sx0 - 20), px(174))
+        add_text(sl, px(sx0), px(246), px(sx1 - sx0), px(28), lbl, fs=6.8, color=HEX["ink"])
         if i < 2:
-            add_line_arrow(sl, sx + 0.61, 4.96, sx + 0.67, 4.96, color=HEX["sub"], lw=1.2, end_size="sm")
+            add_line_arrow(sl, px(sx1 + 6), px(170), px(sx1 + 34), px(170), color=U["coral_deep"], lw=1.4, end_size="sm")
 
-    add_panel_letter(sl, "d", 3.80, 5.26)
-    add_text(sl, 3.96, 5.30, 1.94, 0.22, "Cross-Modal PG-AVJEPA", fs=7.6, bold=True)
-    add_pic_fit(sl, ELEM_DIR / "real_face_strip.png", 3.90, 5.56, 1.96, 0.50)
-    add_box(sl, 3.90, 6.20, 0.92, 0.52, fc=HEX["p_gold"], ec=HEX["d_gold"], lw=0.85, radius=0.08, text="FaVoR-V\n(ViT-L)", fs=6.8, bold=True)
-    add_box(sl, 4.94, 6.20, 0.92, 0.52, fc=HEX["p_blue"], ec=HEX["d_blue"], lw=0.85, radius=0.08, text="FaVoR-A\n(Large)", fs=6.8, bold=True)
-    add_line_arrow(sl, 4.36, 6.74, 4.36, 6.94, color=HEX["d_gold"], lw=1.4, end_size="sm")
-    add_line_arrow(sl, 5.40, 6.74, 5.40, 6.94, color=HEX["d_blue"], lw=1.4, end_size="sm")
-    add_box(sl, 3.94, 6.96, 1.88, 0.46, grad=(HEX["p_purple"], HEX["z_lilac"]), ec=HEX["d_purple"], lw=0.95, radius=0.08,
-            text="Bidirectional V-A Fusion\n(4 Blocks · 8 Latents)", fs=6.8, bold=True, color=HEX["d_purple"])
-    add_line_arrow(sl, 4.88, 7.44, 4.88, 7.64, color=HEX["d_purple"], lw=1.4, end_size="sm")
-    add_box(sl, 3.94, 7.66, 1.88, 0.42, fc=HEX["z_blue"], ec=HEX["d_blue"], lw=0.85, radius=0.08,
-            text="Latent MSE + Dual-Level SIGReg\n+ Facial & Prosody Priors", fs=6.2, bold=True, color=HEX["d_blue"])
+    # Open Multimodal Datasets (bottom-left)
+    add_text(sl, px(36), px(280), px(830), px(24), "Open Multimodal Datasets (29 Public Corpora)",
+             fs=8.0, bold=True, color=HEX["ink"])
+    add_text(sl, px(210), px(302), px(220), px(22), "● Audio-Visual (13)", fs=6.2, bold=True, color=U["coral_deep"])
+    add_text(sl, px(474), px(302), px(220), px(22), "● Audio-only (16)", fs=6.2, bold=True, color=U["aqua_deep"])
 
-    add_panel_letter(sl, "e", 5.96, 3.62)
-    add_pic_fit(sl, ELEM_DIR / "ed2_donuts_corpora.png", 6.00, 3.74, 3.90, 4.54)
+    mod_map = C.dataset_modality()
+    mod_map.setdefault("Androids", "A")
+    mod_map.setdefault("EATD", "A")
+    pillars = [
+        (36, 286, U["aqua_tint"], U["aqua_deep"], "General AV & Speech (9)", "cur_thumb_gen.png",
+         [["VoxTube", "VoxCeleb"], ["CNCVS3", "MAGICDATA"], ["CNCVS2", "AISHELL-1"],
+          ["CNCVS1", "CNC-AV"], ["HDTF"]], 472, 174, 6.0),
+        (326, 576, U["peach_tint"], U["peach_deep"], "Open Emotion (14)", "cur_thumb_emo.png",
+         [["MER242526", "MER2023"], ["ESD-Chinese", "M3ED"], ["EmotionTalk", "CNSCED"],
+          ["ASVP-ESD", "IEMOCAP"], ["EMOVIE", "CREMA-D"], ["CSEMOTIONS", "RAVDESS"],
+          ["EMNS", "CASIA"]], 460, 192, 5.5),
+        (616, 866, U["coral_tint"], U["coral_deep"], "Open Mental Health (6)", "cur_thumb_mh.png",
+         [["PDCH", "CMDC"], ["Androids", "AVEC2014"], ["MODMA", "EATD"]], 482, 156, 6.2),
+    ]
+    for px0, px1, fc, dk, title, th_fn, ds_rows, ty0, th_h, fsz in pillars:
+        add_box(sl, px(px0), px(330), px(px1 - px0), px(328), fc=HEX["white"], ec="#DDDDDD", lw=0.65, radius=0.05)
+        add_box(sl, px(px0 + 10), px(340), px(px1 - px0 - 20), px(36), fc=fc, ec=None, radius=0.14,
+                text=title, fs=6.6, bold=True, color=dk, margin=0.01)
+        add_pic_fit(sl, ELEM_DIR / th_fn, px(px0 + 14), px(382), px(px1 - px0 - 28), px(74))
+        _add_colored_ds_box(sl, px(px0 + 6), px(ty0), px(px1 - px0 - 12), px(th_h),
+                            ds_rows, mod_map, U["coral_deep"], U["aqua_deep"], fs=fsz)
 
-    add_panel_letter(sl, "f", 0.06, 8.42)
-    add_pic_fit(sl, ELEM_DIR / "ed2_sankey_28tasks.png", 0.10, 8.56, 5.10, 3.56)
+    # Center floating token mosaic + tri-modality FaVoR ring (EXACT schematics.py!)
+    rng = np.random.default_rng(7)
+    mosaic_cols = C.sample_grad4(6, pastel=0.22)
+    for col_i, x_m in enumerate(range(898, 998, 32)):
+        for y_m in range(145 + col_i * 26, 545 - col_i * 26, 42):
+            if rng.random() < 0.65 - col_i * 0.06:
+                sq = float(rng.integers(16, 24))
+                mc = mosaic_cols[(col_i + int(y_m // 42)) % len(mosaic_cols)]
+                add_box(sl, px(x_m + rng.integers(-3, 3)), px(y_m + rng.integers(-3, 3)), px(sq), px(sq),
+                        fc=mc, ec=None, alpha=int(max(32, 78 - col_i * 8)), shape_type=MSO_SHAPE.RECTANGLE)
 
-    add_panel_letter(sl, "g", 5.24, 8.42)
-    add_pic_fit(sl, ELEM_DIR / "ed2_radar_10axis.png", 5.28, 8.52, 4.64, 3.62)
+    cx_m, cy_m = 1094, 346
+    add_box(sl, px(cx_m - 92), px(cy_m - 92), px(184), px(184), fc=U["rose_tint"], ec=None, alpha=58, shape_type=MSO_SHAPE.OVAL)
+    add_box(sl, px(cx_m - 78), px(cy_m - 78), px(156), px(156), fc=HEX["white"], ec=HEX["purple"], lw=2.6, shape_type=MSO_SHAPE.OVAL)
+    add_box(sl, px(cx_m - 62), px(cy_m - 62), px(124), px(124), fc=U["zone_rose"], ec=None, alpha=70, shape_type=MSO_SHAPE.OVAL)
+    add_text(sl, px(cx_m - 62), px(cy_m - 30), px(124), px(34), "FaVoR", fs=12.0, bold=True, color=HEX["ink"])
+    add_text(sl, px(cx_m - 62), px(cy_m + 6), px(124), px(26), "V · A · VA", fs=6.8, bold=True, color=U["coral_deep"])
+    add_line_arrow(sl, px(cx_m + 84), px(cy_m), px(1208), px(cy_m), color=U["coral_deep"], lw=1.6, end_size="sm")
+
+    # Right 2x2 Downstream Tasks (EXACT schematics.py!)
+    add_text(sl, px(1232), px(28), px(624), px(32), "Downstream Tasks", fs=8.6, bold=True, color=HEX["ink"])
+
+    # Card 1: Affective Categories (with circumplex plot)
+    add_box(sl, px(1232), px(76), px(300), px(280), fc=HEX["white"], ec="#DDDDDD", lw=0.7, radius=0.05)
+    add_text(sl, px(1240), px(88), px(284), px(32), "Affective Categories", fs=7.5, color=HEX["ink"])
+    add_pic_fit(sl, ELEM_DIR / "cur_circumplex.png", px(1254), px(128), px(256), px(214))
+
+    # Card 2: Affective Intensity (native editable horizontal bars!)
+    add_box(sl, px(1556), px(76), px(300), px(280), fc=HEX["white"], ec="#DDDDDD", lw=0.7, radius=0.05)
+    add_text(sl, px(1564), px(88), px(284), px(32), "Affective Intensity", fs=7.5, color=HEX["ink"])
+    for k, (lbl, frac, col) in enumerate([("Valence", 0.78, U["rose_mid"]), ("Arousal", 0.56, U["peach_mid"]), ("Dominance", 0.68, U["aqua_mid"])]):
+        by_b = 166 + k * 56
+        add_text(sl, px(1564), px(by_b - 13), px(94), px(26), lbl, fs=6.6, color=HEX["ink"], align=PP_ALIGN.RIGHT)
+        add_box(sl, px(1668), px(by_b - 11), px(162), px(22), fc="#F2F2F2", ec=None, shape_type=MSO_SHAPE.RECTANGLE)
+        add_box(sl, px(1668), px(by_b - 11), px(162 * frac), px(22), fc=col, ec="#333333", lw=0.5, shape_type=MSO_SHAPE.RECTANGLE)
+
+    # Card 3: Psychiatric Syndromes (native editable pastel pills!)
+    add_box(sl, px(1232), px(380), px(300), px(272), fc=HEX["white"], ec="#DDDDDD", lw=0.7, radius=0.05)
+    add_text(sl, px(1240), px(392), px(284), px(32), "Psychiatric Syndromes", fs=7.5, color=HEX["ink"])
+    for k, (t_lbl, t_fc) in enumerate([("Depression", U["rose_tint"]), ("Anxiety", U["peach_tint"]),
+                                       ("Suicidal Ideation", U["aqua_tint"]), ("Sleep & Somatic", U["sage_tint"])]):
+        ty_p = 450 + k * 46
+        add_box(sl, px(1270), px(ty_p), px(224), px(34), fc=t_fc, ec="#D8D8D8", lw=0.5, radius=0.14,
+                text=t_lbl, fs=6.6, color=HEX["ink"])
+
+    # Card 4: Clinical Risk Screening (native editable bars + dashed 90% cutoff!)
+    add_box(sl, px(1556), px(380), px(300), px(272), fc=HEX["white"], ec="#DDDDDD", lw=0.7, radius=0.05)
+    add_text(sl, px(1564), px(392), px(284), px(32), "Clinical Risk Screening", fs=7.5, color=HEX["ink"])
+    rx0, ry0, rw, rh = 1574, 444, 260, 160
+    lbl_w = rw * 0.28
+    bx_r, bw_r = rx0 + lbl_w, rw - lbl_w - 4
+    row_h = rh / 4.0
+    bh_r = row_h * 0.54
+    for i_r, (r_lbl, r_val, r_col) in enumerate([
+        ("Overall", 0.88, U["coral_deep"]), ("Depr.", 0.76, U["rose_mid"]),
+        ("Anx.", 0.64, U["peach_mid"]), ("Suic.", 0.81, U["lavender_mid"]),
+    ]):
+        ry_r = ry0 + i_r * row_h + (row_h - bh_r) / 2
+        add_text(sl, px(rx0), px(ry_r - 2), px(lbl_w - 5), px(bh_r + 4), r_lbl, fs=6.0, color=HEX["ink"], align=PP_ALIGN.RIGHT)
+        add_box(sl, px(bx_r), px(ry_r), px(bw_r), px(bh_r), fc="#F2F2F2", ec=None, shape_type=MSO_SHAPE.RECTANGLE)
+        add_box(sl, px(bx_r), px(ry_r), px(bw_r * r_val), px(bh_r), fc=r_col, ec="#333333", lw=0.5, shape_type=MSO_SHAPE.RECTANGLE)
+    thr_x = bx_r + bw_r * 0.55
+    add_line_arrow(sl, px(thr_x), px(ry0 + 2), px(thr_x), px(ry0 + rh - 2), color="#555555", lw=0.8,
+                   tail_end=False, dash=MSO_LINE_DASH_STYLE.DASH)
+    add_text(sl, px(1562), px(610), px(288), px(28), "Calibrated probability (90% spec. cutoff)",
+             fs=5.7, italic=True, color=HEX["sub"])
+
+    # =========================================================================
+    # PANEL b (Polar 30 Corpora — exact coordinates!)
+    # =========================================================================
+    add_pic_fit(sl, ELEM_DIR / "ed2_polar_30corpora.png", px(-8), px(708), px(722), px(878))
+
+    # =========================================================================
+    # PANEL c (Data Partitioning & Evaluation — EXACT fig1_full.py + translucent flow ribbons!)
+    # =========================================================================
+    # Subtle soft lavender glow triangle behind Panel c & d
+    add_poly(sl, [(px(960), px(685)), (px(1145), px(1580)), (px(650), px(1580))],
+             fc=U["zone_rose"], ec=None, alpha=50)
+    cx0, cy0 = 735, 710
+    add_text(sl, px(cx0), px(cy0), px(383), px(30), "Data Partitioning & Evaluation", fs=7.8, bold=True, color=HEX["ink"])
+
+    r1_y, r1_h = cy0 + 42, 64
+    r2_y, r2_h = cy0 + 204, 50
+    # 8 native editable translucent flow ribbons (drawn BEFORE boxes so they sit neatly behind!)
+    for pts, col, alp in [
+        ([(4, r1_y + r1_h), (62, r1_y + r1_h), (70, r2_y), (4, r2_y)], U["aqua"], 60),
+        ([(68, r1_y + r1_h), (94, r1_y + r1_h), (90, r2_y), (56, r2_y)], U["peach"], 55),
+        ([(174, r1_y + r1_h), (198, r1_y + r1_h), (108, r2_y), (84, r2_y)], U["coral"], 50),
+        ([(94, r1_y + r1_h), (120, r1_y + r1_h), (190, r2_y), (132, r2_y)], U["peach"], 60),
+        ([(198, r1_y + r1_h), (228, r1_y + r1_h), (246, r2_y), (190, r2_y)], U["coral"], 60),
+        ([(120, r1_y + r1_h), (168, r1_y + r1_h), (304, r2_y), (270, r2_y)], U["peach"], 65),
+        ([(228, r1_y + r1_h), (302, r1_y + r1_h), (342, r2_y), (304, r2_y)], U["coral"], 65),
+        ([(302, r1_y + r1_h), (378, r1_y + r1_h), (378, r2_y), (342, r2_y)], U["rose"], 68),
+    ]:
+        add_poly(sl, [(px(cx0 + x_), px(y_)) for x_, y_ in pts], fc=col, ec=None, alpha=alp)
+
+    for bx, bw, fc, ec, dsh, txt in [
+        (4, 58, U["aqua_tint"], U["aqua_deep"], None, "General\n(9)"),
+        (68, 52, U["peach_tint"], U["peach_deep"], None, "Public\nTrain"),
+        (120, 48, U["peach"], U["peach_deep"], None, "Public\nTest"),
+        (174, 54, U["coral_tint"], U["coral_deep"], None, "Clinical\nTrain"),
+        (228, 74, U["coral"], U["coral_deep"], None, "Clinical\nInternal"),
+        (302, 76, U["rose_tint"], U["rose_deep"], MSO_LINE_DASH_STYLE.DASH, "Clinical\nExternal"),
+    ]:
+        add_box(sl, px(cx0 + bx), px(r1_y), px(bw), px(r1_h), fc=fc, ec=ec, lw=0.85, dash=dsh,
+                shape_type=MSO_SHAPE.RECTANGLE, text=txt, fs=5.2, bold=True, margin=0.005)
+
+    for bx, bw, g1, g2, ec, lbl in [
+        (4, 104, U["aqua_tint"], U["peach_tint"], U["aqua_deep"], "Pretrain"),
+        (132, 114, U["peach_tint"], U["coral_tint"], "#555555", "Fine-tune"),
+        (270, 108, U["peach"], U["rose"], U["rose_deep"], "Evaluation"),
+    ]:
+        add_box(sl, px(cx0 + bx), px(r2_y), px(bw), px(r2_h), grad=(g1, g2), grad_ang=0,
+                ec=ec, lw=0.95, radius=0.14, text=lbl, fs=7.0, bold=True)
+    add_line_arrow(sl, px(cx0 + 110), px(r2_y + r2_h / 2), px(cx0 + 130), px(r2_y + r2_h / 2), color="#333333", lw=1.2, end_size="sm")
+    add_line_arrow(sl, px(cx0 + 248), px(r2_y + r2_h / 2), px(cx0 + 268), px(r2_y + r2_h / 2), color="#333333", lw=1.2, end_size="sm")
+
+    # =========================================================================
+    # PANEL d (Cross-Modal PG-AVJEPA — EXACT schematics.py:draw_fig1_panel_d!)
+    # =========================================================================
+    dx0, dy0 = 735, 1020
+    add_text(sl, px(dx0), px(dy0), px(387), px(30), "Cross-Modal PG-AVJEPA", fs=8.0, bold=True, color=HEX["ink"])
+    add_pic_fit(sl, ELEM_DIR / "cur_d_global.png", px(dx0 + 8), px(dy0 + 34), px(180), px(92))
+    add_pic_fit(sl, ELEM_DIR / "cur_d_local.png", px(dx0 + 200), px(dy0 + 34), px(180), px(92))
+    add_text(sl, px(dx0 + 8), px(dy0 + 126), px(180), px(22), "Global (6 s)", fs=6.4, color=HEX["ink"])
+    add_text(sl, px(dx0 + 196), px(dy0 + 126), px(188), px(22), "Local (2×2 s, masked)", fs=6.2, color=HEX["ink"])
+
+    # Solid & dashed cross arrows
+    add_line_arrow(sl, px(dx0 + 97), px(dy0 + 149), px(dx0 + 97), px(dy0 + 179), color=U["aqua_deep"], lw=1.1, end_size="sm")
+    add_line_arrow(sl, px(dx0 + 290), px(dy0 + 149), px(dx0 + 290), px(dy0 + 179), color=U["peach_deep"], lw=1.1, end_size="sm")
+    add_line_arrow(sl, px(dx0 + 132), px(dy0 + 149), px(dx0 + 255), px(dy0 + 179), color="#888888", lw=0.8, dash=MSO_LINE_DASH_STYLE.DASH, end_size="sm")
+    add_line_arrow(sl, px(dx0 + 255), px(dy0 + 149), px(dx0 + 132), px(dy0 + 179), color="#888888", lw=0.8, dash=MSO_LINE_DASH_STYLE.DASH, end_size="sm")
+
+    # Tapered trapezoid encoders with internal node dots (100% editable!)
+    _add_trapezoid_with_dots(sl, px(dx0 + 22), px(dy0 + 184), px(150), px(78), C.P1, U["aqua_deep"], U["aqua_mid"], taper=0.14)
+    add_text(sl, px(dx0 + 22), px(dy0 + 266), px(150), px(24), "FaVoR-V (ViT-L)", fs=6.5, color=HEX["ink"])
+    _add_trapezoid_with_dots(sl, px(dx0 + 215), px(dy0 + 184), px(150), px(78), C.P0, U["peach_deep"], U["peach_mid"], taper=0.14)
+    add_text(sl, px(dx0 + 215), px(dy0 + 266), px(150), px(24), "FaVoR-A (Large)", fs=6.5, color=HEX["ink"])
+
+    # Downward arrows -> horizontal segmented token strips
+    add_line_arrow(sl, px(dx0 + 97), px(dy0 + 292), px(dx0 + 97), px(dy0 + 320), color=U["aqua_deep"], lw=1.1, end_size="sm")
+    add_line_arrow(sl, px(dx0 + 290), px(dy0 + 292), px(dx0 + 290), px(dy0 + 320), color=U["peach_deep"], lw=1.1, end_size="sm")
+    for seg_i in range(6):
+        add_box(sl, px(dx0 + 30 + seg_i * (134 / 6)), px(dy0 + 324), px(134 / 6), px(17),
+                fc="#A6A6A6" if seg_i in (1, 4) else C.P1, ec="#333333", lw=0.5, shape_type=MSO_SHAPE.RECTANGLE)
+        add_box(sl, px(dx0 + 223 + seg_i * (134 / 6)), px(dy0 + 324), px(134 / 6), px(17),
+                fc="#A6A6A6" if seg_i == 2 else C.P0, ec="#333333", lw=0.5, shape_type=MSO_SHAPE.RECTANGLE)
+
+    # Converging arrows -> Bidirectional V-A Fusion trapezoid
+    add_line_arrow(sl, px(dx0 + 97), px(dy0 + 344), px(dx0 + 158), px(dy0 + 372), color=U["coral_deep"], lw=1.1, end_size="sm")
+    add_line_arrow(sl, px(dx0 + 290), px(dy0 + 344), px(dx0 + 229), px(dy0 + 372), color=U["coral_deep"], lw=1.1, end_size="sm")
+    _add_trapezoid_with_dots(sl, px(dx0 + 42), px(dy0 + 376), px(303), px(66), C.tint(C.C3, 0.48), U["coral_deep"], U["lavender_deep"], taper=0.11)
+    add_box(sl, px(dx0 + 74), px(dy0 + 394), px(239), px(30), fc=HEX["white"], ec=None, alpha=82, radius=0.16,
+            text="Bidirectional V–A Fusion", fs=6.5, bold=True, color=HEX["ink"], margin=0.01)
+
+    # Fused 8-segment latent token bar -> Latent MSE + Dual-level SIGReg
+    add_line_arrow(sl, px(dx0 + 193.5), px(dy0 + 446), px(dx0 + 193.5), px(dy0 + 474), color=U["coral_deep"], lw=1.1, end_size="sm")
+    for seg_i in range(8):
+        add_box(sl, px(dx0 + 68 + seg_i * (251 / 8)), px(dy0 + 478), px(251 / 8), px(17),
+                fc=C.tint(C.grad4(0.16), 0.48), ec="#333333", lw=0.5, shape_type=MSO_SHAPE.RECTANGLE)
+    add_line_arrow(sl, px(dx0 + 193.5), px(dy0 + 498), px(dx0 + 193.5), px(dy0 + 522), color=U["aqua_deep"], lw=1.1, end_size="sm")
+    add_box(sl, px(dx0 + 26), px(dy0 + 525), px(335), px(32), fc=U["aqua_tint"], ec=U["aqua_deep"], lw=0.85, radius=0.14,
+            text="Latent MSE + Dual-level SIGReg", fs=6.6, bold=True, color=HEX["ink"])
+
+    # =========================================================================
+    # PANEL e, f, g — Exact 1:1 pixel coordinates from fig1_full.pdf!
+    # =========================================================================
+    add_pic_fit(sl, ELEM_DIR / "ed2_donuts_corpora.png", px(1135), px(705), px(760), px(885))
+    add_pic_fit(sl, ELEM_DIR / "ed2_sankey_28tasks.png", px(10), px(1625), px(975), px(690))
+    add_pic_fit(sl, ELEM_DIR / "fig1_cur_radar.png", px(990), px(1580), px(902), px(738))
 
     out_pptx = OUT_DIR / "fig1_full.pptx"
     prs.save(str(out_pptx))

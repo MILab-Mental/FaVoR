@@ -106,22 +106,22 @@ _M_03 = mix_hex(P0, P3, 0.50)  # Periwinkle pastel (Blue -> Lavender)
 _M_32 = mix_hex(P3, P2, 0.50)  # Lilac-Pink pastel (Lavender -> Coral)
 _M_21 = mix_hex(P2, P1, 0.50)  # Peach-Apricot pastel (Coral -> Gold)
 UNI = dict(
-    # The 4 primary anchors (fill = exact user soft pastel, mid = base anchor, deep = crisp line/text, tint = airy panel bg)
-    aqua=P0,      aqua_mid=C0,     aqua_deep=shade(C0, 0.32),     aqua_tint=tint(P0, 0.58),
-    peach=P1,     peach_mid=C1,    peach_deep=shade(C1, 0.30),    peach_tint=tint(P1, 0.58),
-    coral=P2,     coral_mid=C2,    coral_deep=shade(C2, 0.30),    coral_tint=tint(P2, 0.58),
-    rose=P3,      rose_mid=C3,     rose_deep=shade(C3, 0.32),     rose_tint=tint(P3, 0.58),
+    # The 4 primary anchors — clean saturated deep tones (ZERO black-mixed olive/mud!)
+    aqua=P0,      aqua_mid=C0,     aqua_deep="#4E96B5",     aqua_tint=tint(P0, 0.58),
+    peach=P1,     peach_mid=C1,    peach_deep="#DC951E",    peach_tint=tint(P1, 0.58),
+    coral=P2,     coral_mid=C2,    coral_deep="#E0716B",    coral_tint=tint(P2, 0.58),
+    rose=P3,      rose_mid=C3,     rose_deep="#6961A4",     rose_tint=tint(P3, 0.58),
     # Clean non-muddy intermediate pastel slots (API-compatible)
-    sage=P2,      sage_mid=C2,     sage_deep=shade(C2, 0.30),     sage_tint=tint(P2, 0.58),
-    lime=_M_03,   lime_mid=mix_hex(C0, C3, 0.50),  lime_deep=shade(mix_hex(C0, C3, 0.50), 0.30), lime_tint=tint(_M_03, 0.55),
-    butter=_M_21, butter_mid=mix_hex(C2, C1, 0.50),butter_deep=shade(mix_hex(C2, C1, 0.50), 0.30),butter_tint=tint(_M_21, 0.55),
-    lavender=P3,  lavender_mid=C3, lavender_deep=shade(C3, 0.32), lavender_tint=tint(P3, 0.58),
-    # Airy soft canvas zones & pure neutral inks
+    sage=P2,      sage_mid=C2,     sage_deep="#E0716B",     sage_tint=tint(P2, 0.58),
+    lime=_M_03,   lime_mid=mix_hex(C0, C3, 0.50),  lime_deep="#6884B8", lime_tint=tint(_M_03, 0.55),
+    butter=_M_21, butter_mid=mix_hex(C2, C1, 0.50),butter_deep="#E0854B",butter_tint=tint(_M_21, 0.55),
+    lavender=P3,  lavender_mid=C3, lavender_deep="#6961A4", lavender_tint=tint(P3, 0.58),
+    # Airy soft canvas zones & pure neutral inks (matching updated Fig. 1 ed2!)
     zone_aqua=tint(P0, 0.72),
-    zone_cream=tint(P1, 0.76),
+    zone_cream="#F3F0FA",
     zone_rose=tint(P3, 0.72),
-    ink="#1A1A1A",
-    sub="#555555",
+    ink="#1C2029",
+    sub="#525A6A",
 )
 
 # Unified colormaps across all heatmaps, attention maps, coverage maps, and spectrograms (100% from 4-color family)
@@ -227,19 +227,35 @@ MODELS_35_FULL = [
 #   Video baselines    -> Pastel Butter-Gold     (P1 #F6D69D -> C1 #F1AE3B)
 #   Other AV baselines -> Pastel Blush-Coral     (P2 #FBCBC7 -> C2 #F79893)
 #   Our FaVoR models   -> Pastel Lavender-Purple (P3 #CCCAE2 -> C3 #9A96C9)
-FULL_COLORS = (
-    [tint(P0, 0.45), tint(P0, 0.22), P0, mix_hex(P0, C0, 0.50), C0]   # 5 Audio
-    + [tint(P1, 0.42), tint(P1, 0.20), P1, mix_hex(P1, C1, 0.55)]     # 4 Video
-    + [tint(P2, 0.42), tint(P2, 0.20), P2, mix_hex(P2, C2, 0.55)]     # 4 Other AV
-    + [P3, mix_hex(P3, C3, 0.50), C3]                                 # 3 FaVoR (V, A, VA)
-)
+# Order: each FaVoR unimodal model placed immediately after its own modality group!
 MODELS_FULL = [
-    "Whisper", "AudioMAE", "WavLM", "Emotion2Vec", "WavJEPA (Domain Adaption)",
-    "VideoMAE", "MAE-DFER", "DINOv3", "V-JEPA 2",
-    "CAV-MAE Scale++", "AVSiam", "AV-HuBERT", "CAV-MAE Scale++ (Domain Adaption)",
-    "FaVoR (V)", "FaVoR (A)", "FaVoR (VA)",
+    "Whisper", "AudioMAE", "WavLM", "Emotion2Vec", "WavJEPA (Domain Adaption)", "FaVoR (A)",
+    "VideoMAE", "MAE-DFER", "DINOv3", "V-JEPA 2", "FaVoR (V)",
+    "CAV-MAE Scale++", "AVSiam", "AV-HuBERT", "CAV-MAE Scale++ (Domain Adaption)", "FaVoR (VA)",
 ]
-FULL_COLOR = dict(zip(MODELS_FULL, FULL_COLORS))
+FULL_COLOR = {
+    # 5 Audio baselines (exact unchanged sky-blue ramp)
+    "Whisper": tint(P0, 0.45),
+    "AudioMAE": tint(P0, 0.22),
+    "WavLM": P0,
+    "Emotion2Vec": mix_hex(P0, C0, 0.50),
+    "WavJEPA (Domain Adaption)": C0,
+    # 4 Video baselines (exact unchanged butter-gold ramp)
+    "VideoMAE": tint(P1, 0.42),
+    "MAE-DFER": tint(P1, 0.20),
+    "DINOv3": P1,
+    "V-JEPA 2": mix_hex(P1, C1, 0.55),
+    # 4 Other AV baselines (exact unchanged blush-coral ramp)
+    "CAV-MAE Scale++": tint(P2, 0.42),
+    "AVSiam": tint(P2, 0.20),
+    "AV-HuBERT": P2,
+    "CAV-MAE Scale++ (Domain Adaption)": mix_hex(P2, C2, 0.55),
+    # 3 FaVoR models — 3-step light/medium/deep ladder strictly within the #9A96C9 lavender-purple family
+    "FaVoR (V)": "#C6C3E3",   # Light pastel lavender (near #CCCAE2, legible as fine dashed line)
+    "FaVoR (A)": C3,          # Primary lavender-purple (#9A96C9, RGB 154,150,201)
+    "FaVoR (VA)": "#6961A4",  # Deep iris-lavender (same hue, unmistakably distinct protagonist)
+}
+FULL_COLORS = [FULL_COLOR[m] for m in MODELS_FULL]
 FULL_ALIAS = {
     "WavJEPA (Domain Adaption)": "WavJEPA (DA)",
     "MaskFeat (Domain Adaption)": "MaskFeat (DA)",
@@ -594,7 +610,22 @@ def style_yaxis(ax, lo, hi, step, spines=("top", "right")):
         ax.spines[s].set_visible(False)
 
 
-def bars(ax, models, vals, fmt="{:.2f}", ylim=None, yerr=None, **kw):
+def draw_favor_reflines(ax, models, vals, x0: float, x1: float, palette=None, lw: float = 0.60, zorder: float = 3.15):
+    """Draw fine color-matched horizontal dashed reference lines at FaVoR-V, FaVoR-A, and FaVoR-VA values."""
+    pal = COLOR if palette is None else palette
+    val_map = {m: v for m, v in zip(models, vals) if np.isfinite(v)}
+    # Draw V -> A -> VA with distinct fine dash rhythms echoing Video (dotted) / Audio (medium) / AV (long)
+    for m, dash in [
+        ("FaVoR (V)",  (0, (1.5, 1.4))),
+        ("FaVoR (A)",  (0, (3.2, 1.8))),
+        ("FaVoR (VA)", (0, (5.0, 2.0))),
+    ]:
+        if m in val_map and m in pal:
+            v = float(val_map[m])
+            ax.plot([x0, x1], [v, v], color=pal[m], ls=dash, lw=lw, alpha=0.95, zorder=zorder)
+
+
+def bars(ax, models, vals, fmt="{:.2f}", ylim=None, yerr=None, favor_reflines=False, **kw):
     """One task per axes (reference Fig. 2e)."""
     vals = np.asarray(vals, float)
     if ylim is not None:
@@ -603,6 +634,9 @@ def bars(ax, models, vals, fmt="{:.2f}", ylim=None, yerr=None, **kw):
         top_ref = vals + np.nan_to_num(yerr[1], nan=0.0) if yerr is not None else vals
         lo, hi, step = nice_ylim(np.concatenate([vals, top_ref]), n=7, pad=0.25, below=0.95)
     bar_values(ax, range(len(models)), models, vals, lo, hi, fmt, yerr=yerr, **kw)
+    if favor_reflines:
+        draw_favor_reflines(ax, models, vals, -0.7, len(models) - 0.3,
+                            palette=kw.get("palette"), lw=0.58, zorder=3.15)
     ax.set(xlim=(-0.7, len(models) - 0.3), xticks=[])
     style_yaxis(ax, lo, hi, step)
     return lo, hi, step
@@ -699,7 +733,11 @@ def draw_scatter_panel(ax, models, task_scores: dict[str, list[float]], title: s
     for i, m in enumerate(models):
         ys = np.asarray([v for v in task_scores.get(m, []) if np.isfinite(v)], float)
         if i > 0:
-            ax.axvline(i - 0.5, color="#CCCCCC", ls=(0, (2.5, 2.5)), lw=0.45, zorder=1)
+            is_grp_sep = (MODEL_MODALITY.get(models[i - 1]) != MODEL_MODALITY.get(m))
+            ax.axvline(i - 0.5,
+                       color="#999999" if is_grp_sep else "#D8D8D8",
+                       ls=(0, (3, 2)) if is_grp_sep else (0, (2.5, 2.5)),
+                       lw=0.65 if is_grp_sep else 0.42, zorder=1)
         if len(ys) == 0:
             means.append(np.nan)
             tops.append(lo)
@@ -720,17 +758,24 @@ def draw_scatter_panel(ax, models, task_scores: dict[str, list[float]], title: s
         means.append(mu)
         tops.append(top_y)
 
+    # Color-matched fine horizontal dashed reference lines at FaVoR-V, FaVoR-A, and FaVoR-VA means
+    draw_favor_reflines(ax, models, means, -0.6, len(models) - 0.4, palette=pal, lw=0.62, zorder=3.2)
+
     # Bracket from best baseline (excluding FaVoR family) to FaVoR (VA)
     base_idx = [i for i, m in enumerate(models) if not m.startswith("FaVoR") and np.isfinite(means[i])]
     if base_idx and np.isfinite(p_val) and p_val < 0.05:
         best_b = max(base_idx, key=lambda i: means[i])
-        fav_i = len(models) - 1
+        fav_i = models.index("FaVoR (VA)") if "FaVoR (VA)" in models else len(models) - 1
         by = hi - (hi - lo) * 0.105
         sig_bracket(ax, best_b, fav_i, by, (hi - lo) * 0.022, p_val, fontsize=4.3 if compact else 4.8)
 
     ax.set(xlim=(-0.6, len(models) - 0.4))
     ax.set_xticks(range(len(models)))
     ax.set_xticklabels([short(m, alias) for m in models], rotation=90, ha="center", fontsize=xt_fs)
+    for tick, m in zip(ax.get_xticklabels(), models):
+        if m.startswith("FaVoR"):
+            tick.set_fontweight("bold")
+            tick.set_color(UNI["rose_deep"])
     ax.tick_params(axis="x", length=0, pad=2.0)
     ax.tick_params(axis="y", labelsize=4.8 if compact else 5.2)
     style_yaxis(ax, lo, hi, step, spines=())
@@ -911,11 +956,71 @@ def centered_legend(cv, cx, y0, models, row_counts, hollow=True, size=5.5, dy=34
                bbox_to_anchor=(cx / cv.W, 1 - (y0 + r * dy) / cv.H), **kw)
 
 
+def radar_line_color(m: str, pal=None) -> str:
+    """Crisp same-family stroke color for thin radar polylines (keeps exact 4-color identity
+    while ensuring pale pastel baselines remain cleanly visible as fine hairlines)."""
+    pal = FULL_COLOR if pal is None else pal
+    col = pal[m]
+    if m == "FaVoR (V)":
+        return "#A8A2D8"
+    if m == "FaVoR (A)":
+        return "#8A84C0"
+    if m == "FaVoR (VA)":
+        return "#6961A4"
+    mod = MODEL_MODALITY.get(m, "AV")
+    deep_anchor = {"Audio": UNI["aqua_deep"], "Video": UNI["peach_deep"], "AV": UNI["coral_deep"]}[mod]
+    return mix_hex(col, deep_anchor, 0.38)
+
+
+def modality_3row_legend(cv, cx, y0, size=4.8, dy=26, palette=None, alias=None):
+    """Draw the exact 3-row modality-grouped legend matching updated Fig. 1 E:
+      Row 1 (Audio:): Whisper .. WavJEPA (DA), FaVoR-A
+      Row 2 (Video:): VideoMAE .. V-JEPA 2, FaVoR-V
+      Row 3 (AV:):    CAV-MAE S++ .. CAV-MAE (DA), FaVoR-VA
+    """
+    pal = FULL_COLOR if palette is None else palette
+    al = FULL_ALIAS if alias is None else alias
+    rows_3 = [
+        ("Audio:", UNI["aqua_deep"],  ["Whisper", "AudioMAE", "WavLM", "Emotion2Vec", "WavJEPA (Domain Adaption)", "FaVoR (A)"]),
+        ("Video:", UNI["peach_deep"], ["VideoMAE", "MAE-DFER", "DINOv3", "V-JEPA 2", "FaVoR (V)"]),
+        ("AV:",    UNI["rose_deep"],  ["CAV-MAE Scale++", "AVSiam", "AV-HuBERT", "CAV-MAE Scale++ (Domain Adaption)", "FaVoR (VA)"]),
+    ]
+    for r_idx, (tag, tag_col, mlist) in enumerate(rows_3):
+        handles = [Rectangle((0, 0), 0, 0, fc="none", ec="none", lw=0)]
+        labels = [tag]
+        for m in mlist:
+            is_fav = m.startswith("FaVoR")
+            col = pal[m]
+            stroke_col = radar_line_color(m, pal)
+            handles.append(
+                Rectangle((0, 0), 1, 1,
+                          fc=col if is_fav else "white",
+                          ec=darken(col, 0.78) if is_fav else stroke_col,
+                          lw=1.05 if is_fav else 0.95)
+            )
+            labels.append(short(m, al))
+        leg = cv.fig.legend(
+            handles, labels, ncol=len(labels), loc="center",
+            bbox_to_anchor=(cx / cv.W, 1 - (y0 + r_idx * dy) / cv.H),
+            fontsize=size, frameon=False,
+            handlelength=1.05, handleheight=0.92, handletextpad=0.35, columnspacing=1.05,
+            borderaxespad=0,
+        )
+        texts = leg.get_texts()
+        texts[0].set_fontweight("bold")
+        texts[0].set_color(tag_col)
+        for t_obj, m in zip(texts[1:], mlist):
+            if m.startswith("FaVoR"):
+                t_obj.set_fontweight("bold")
+                t_obj.set_color(UNI["rose_deep"])
+
+
 def radar(ax, labels, series: dict[str, list[float]], n_rings=6, r0=0.0, label_pad=1.22,
           tick_fmt="{:.1f}", tick_size=None, label_size=None, fill_alpha=0.0, lw=0.85,
-          shade=True, palette=None, invert=None):
-    """Polygon radar matching MARS Fig. 1g & 2d: spokes meet at center, beige inner fill,
-    independent axis scales, optional inverted axes (lower-is-better MAE) and offset spoke ticks.
+          shade=True, palette=None, invert=None, box_labels=False, label_colors=None,
+          favor_fills=False):
+    """Polygon radar supporting Fig. 1 E's boxed outer task labels, whisper-light backdrop,
+    independent axis scales, optional inverted axes (lower-is-better MAE), and crisp fine strokes.
     """
     pal = COLOR if palette is None else palette
     k = len(labels)
@@ -940,15 +1045,17 @@ def radar(ax, labels, series: dict[str, list[float]], n_rings=6, r0=0.0, label_p
     rings = np.linspace(r0, 1.0, n_rings + 1)[1:]
     cx, cy = np.cos(ang), np.sin(ang)
     if shade:
-        ax.fill(np.r_[cx, cx[0]] * rings[-2], np.r_[cy, cy[0]] * rings[-2], color=UNI["zone_cream"],
-                zorder=0, lw=0)
+        ax.fill(np.r_[cx, cx[0]] * (rings[-1] if box_labels else rings[-2]),
+                np.r_[cy, cy[0]] * (rings[-1] if box_labels else rings[-2]),
+                color="#F9F8FD" if box_labels else UNI["zone_cream"], zorder=0, lw=0)
     for i, r in enumerate(rings):
         is_out = i == len(rings) - 1
         ax.plot(np.r_[cx, cx[0]] * r, np.r_[cy, cy[0]] * r,
-                color="#333333" if is_out else "#7A7A7A", lw=0.65 if is_out else 0.4, zorder=1)
+                color="#B2ACD0" if (box_labels and is_out) else ("#333333" if is_out else ("#DDD9EA" if box_labels else "#7A7A7A")),
+                lw=0.68 if is_out else 0.36, zorder=1)
     skip_n = 2 if k >= 12 else (1 if k >= 9 else 0)
     for j in range(k):
-        ax.plot([0, cx[j]], [0, cy[j]], color="#555555", lw=0.45, zorder=1)
+        ax.plot([0, cx[j]], [0, cy[j]], color="#D5D1E4" if box_labels else "#555555", lw=0.38, zorder=1)
         lo, hi = rng[j]
         tx, ty = cy[j], -cx[j]
         for idx_r, r in enumerate(rings):
@@ -957,25 +1064,53 @@ def radar(ax, labels, series: dict[str, list[float]], n_rings=6, r0=0.0, label_p
             v = lo + (r - r0) / (1.0 - r0) * (hi - lo)
             is_out = idx_r == len(rings) - 1
             if is_out:
-                px, py = cx[j] * (r + 0.055), cy[j] * (r + 0.055)
+                px, py = cx[j] * (r + 0.068), cy[j] * (r + 0.068)
             else:
+                if box_labels and idx_r < len(rings) - 1:
+                    continue
                 off = 0.052 if idx_r > 0 else 0.068
                 px, py = cx[j] * r + tx * off, cy[j] * r + ty * off
             ax.text(px, py, fmts[j].format(v), fontsize=tick_size or FS["tiny"],
-                    color="#222222", ha="center", va="center", zorder=6)
-        ha = "center" if abs(cx[j]) < 0.25 else ("left" if cx[j] > 0 else "right")
-        va = "bottom" if cy[j] > 0.85 else ("top" if cy[j] < -0.85 else "center")
-        ax.text(cx[j] * label_pad, cy[j] * label_pad, labels[j], ha=ha, va=va,
-                fontsize=label_size or FS["label"], linespacing=1.12)
+                    fontweight="bold" if (box_labels and is_out) else "normal",
+                    color=UNI["rose_deep"] if (box_labels and is_out) else "#222222",
+                    ha="center", va="center", zorder=6)
+        if box_labels:
+            bcol = label_colors[j] if (label_colors is not None and j < len(label_colors)) else UNI["rose_deep"]
+            pad_r = label_pad + (0.20 if abs(cx[j]) > 0.60 else (0.08 if abs(cx[j]) > 0.35 else 0.02))
+            ax.text(
+                cx[j] * pad_r, cy[j] * pad_r, labels[j], ha="center", va="center",
+                fontsize=label_size or FS["label"], fontweight="bold", color="#222530",
+                linespacing=1.02, zorder=8,
+                bbox=dict(boxstyle="round,pad=0.18,rounding_size=0.16", fc="#FFFFFF", ec=bcol, lw=0.72),
+            )
+        else:
+            ha = "center" if abs(cx[j]) < 0.25 else ("left" if cx[j] > 0 else "right")
+            va = "bottom" if cy[j] > 0.85 else ("top" if cy[j] < -0.85 else "center")
+            ax.text(cx[j] * label_pad, cy[j] * label_pad, labels[j], ha=ha, va=va,
+                    fontsize=label_size or FS["label"], linespacing=1.12)
     for m, vals in series.items():
         r = np.array([r0 + (v - lo) / (hi - lo) * (1.0 - r0) if np.isfinite(v) else np.nan
                       for v, (lo, hi) in zip(vals, rng)])
         xs, ys = np.r_[r * cx, r[0] * cx[0]], np.r_[r * cy, r[0] * cy[0]]
         is_main = m.startswith("FaVoR")
-        ax.plot(xs, ys, color=pal[m], lw=lw * (1.2 if m == FAVOR else 1.0),
-                zorder=4 if m == FAVOR else (3 if is_main else 2))
-        if fill_alpha > 0 and np.isfinite(r).all():
-            ax.fill(xs, ys, color=pal[m], alpha=fill_alpha, lw=0, zorder=1.5)
-    lim = label_pad + 0.16
+        if favor_fills:
+            scol = radar_line_color(m, pal)
+            if m == FAVOR:
+                # Whisper-light fill placed STRICTLY UNDER baseline curves (zorder=1.4) so it NEVER obscures them
+                ax.fill(xs, ys, color=pal[m], alpha=0.075, lw=0, zorder=1.4)
+                ax.plot(xs, ys, color=scol, lw=lw * 1.25, solid_joinstyle="round", zorder=4.2)
+                ax.scatter(r * cx, r * cy, s=5.2, fc="#FFFFFF", ec=scol, lw=0.68, zorder=4.6)
+            elif m == "FaVoR (A)":
+                ax.plot(xs, ys, color=scol, lw=lw * 0.98, solid_joinstyle="round", zorder=3.5)
+            elif is_main:
+                ax.plot(xs, ys, color=scol, lw=lw * 0.88, solid_joinstyle="round", zorder=3.2)
+            else:
+                ax.plot(xs, ys, color=scol, lw=lw * 0.54, alpha=0.78, solid_joinstyle="round", zorder=2.4)
+        else:
+            ax.plot(xs, ys, color=pal[m], lw=lw * (1.2 if m == FAVOR else 1.0),
+                    zorder=4 if m == FAVOR else (3 if is_main else 2))
+            if fill_alpha > 0 and np.isfinite(r).all():
+                ax.fill(xs, ys, color=pal[m], alpha=fill_alpha, lw=0, zorder=1.5)
+    lim = label_pad + (0.42 if box_labels else 0.16)
     ax.set(xlim=(-lim, lim), ylim=(-lim, lim))
     return rng

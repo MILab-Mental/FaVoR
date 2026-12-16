@@ -6,38 +6,38 @@ import schematics as S
 # Panel b: ALL 13 clinical Mental Core tasks in canonical clinical-tier order (AUC-ROC %)
 # Comprehensive diagnosis (4) -> Broad & high-risk screening (3) -> Dual-verified DSM x SCL syndromes (6)
 MENTAL_13 = [
-    ("Clin. Overall", "RESULT-total"),
-    ("Clin. Depr.", "RESULT-Depression"),
-    ("Clin. Anx.", "RESULT-Anxiety"),
+    ("Clin.\nOverall", "RESULT-total"),
+    ("Clin.\nDepr.", "RESULT-Depression"),
+    ("Clin.\nAnx.", "RESULT-Anxiety"),
     ("MINI", "MINI"),
-    ("SCL-90 Global", "SCL-Overall"),
-    ("DSM-5 Suicidal", "DSM-SuicidalIdeation"),
-    ("DSM-5 Sleep", "DSM-SleepProblems"),
-    ("Dual Depr.", "DSMxSCL-Depression"),
-    ("Dual Anx.", "DSMxSCL-Anxiety"),
-    ("Dual Somatic", "DSMxSCL-SomaticSymptoms"),
-    ("Dual OCD", "DSMxSCL-ObsessiveCompulsive"),
-    ("Dual Anger", "DSMxSCL-AngerHostility"),
-    ("Dual Interp.", "DSMxSCL-PersonalityInterpersonal"),
+    ("SCL-90\nGlobal", "SCL-Overall"),
+    ("DSM-5\nSuicidal", "DSM-SuicidalIdeation"),
+    ("DSM-5\nSleep", "DSM-SleepProblems"),
+    ("Dual\nDepr.", "DSMxSCL-Depression"),
+    ("Dual\nAnx.", "DSMxSCL-Anxiety"),
+    ("Dual\nSomatic", "DSMxSCL-SomaticSymptoms"),
+    ("Dual\nOCD", "DSMxSCL-ObsessiveCompulsive"),
+    ("Dual\nAnger", "DSMxSCL-AngerHostility"),
+    ("Dual\nInterp.", "DSMxSCL-PersonalityInterpersonal"),
 ]
 
 # Panel c: ALL 15 Public AV tasks grouped by task type (contiguous Classification -> Open-Set -> Regression sectors!)
 ORD_15 = [
-    ("RAVDESS emo", "RAVDESS-emotion"),
-    ("CREMA-D emo", "CREMA-D-emotion"),
-    ("MER23 emo", "MER2023-emotion"),
-    ("MER24 emo", "MER242526-emotion"),
+    ("RAVDESS\nemo", "RAVDESS-emotion"),
+    ("CREMA-D\nemo", "CREMA-D-emotion"),
+    ("MER23\nemo", "MER2023-emotion"),
+    ("MER24\nemo", "MER242526-emotion"),
     ("EmoTalk", "EmotionTalk-emotion"),
-    ("IEMOCAP emo", "IEMOCAP-emotion"),
-    ("RAVDESS int", "RAVDESS-intensity"),
+    ("IEMOCAP\nemo", "IEMOCAP-emotion"),
+    ("RAVDESS\nint", "RAVDESS-intensity"),
     ("MER24\nopen", "MER242526-26openset"),
     ("CREMA-D\nint*", "CREMA-D-intensity"),
-    ("MER23 int*", "MER2023-pos-intensity"),
-    ("MER24 int*", "MER242526-pos-intensity"),
-    ("IEMOCAP val*", "IEMOCAP-valence"),
-    ("IEMOCAP act*", "IEMOCAP-activation"),
-    ("IEMOCAP dom*", "IEMOCAP-dominance"),
-    ("AVEC14 PHQ*", "AVEC2014-PHQ"),
+    ("MER23\nint*", "MER2023-pos-intensity"),
+    ("MER24\nint*", "MER242526-pos-intensity"),
+    ("IEMOCAP\nval*", "IEMOCAP-valence"),
+    ("IEMOCAP\nact*", "IEMOCAP-activation"),
+    ("IEMOCAP\ndom*", "IEMOCAP-dominance"),
+    ("AVEC14\nPHQ*", "AVEC2014-PHQ"),
 ]
 
 BAR_LABELS = {
@@ -78,28 +78,34 @@ def main():
     # Row 1 (a): Full-width dual-branch downstream evaluation workflow (public linear + clinical 8-clip MIL)
     S.draw_fig2_panel_a_wide(cv)
 
-    # Row 2 (b, c): 50/50 split — 13 Mental Core radar (AUC %) & 15 Public benchmark radar
+    # Row 2 (b, c): 50/50 split — 13 Mental Core radar & 15 Public benchmark radar (Fig. 1 E boxed style + 3-row legend!)
     cv.text(542, 392, "Mental-health core tasks (13 tasks, AUC %)", fontsize=6.4, weight="bold")
-    ax_b = cv.ax(70, 412, 1015, 1035)
+    ax_b = cv.ax(48, 408, 1036, 1028)
     series_b = {m: [C.value(m, t, C.AUC) * 100 for _, t in MENTAL_13] for m in C.MODELS_FULL}
-    C.radar(ax_b, [lbl for lbl, _ in MENTAL_13], series_b, n_rings=6, r0=0.0,
-            label_pad=1.22, tick_fmt="{:.1f}", tick_size=3.8, label_size=4.9,
-            fill_alpha=0.0, lw=0.80, shade=True, palette=C.FULL_COLOR)
+    # Tier-coded outer pill borders: Comprehensive Clin. (purple), Broad/High-risk (coral), Dual Syndromes (coral-rose)
+    lbl_cols_b = [C.UNI["rose_deep"]] * 4 + [C.UNI["coral_deep"]] * 9
+    C.radar(ax_b, [lbl for lbl, _ in MENTAL_13], series_b, n_rings=5, r0=0.0,
+            label_pad=1.26, tick_fmt="{:.1f}", tick_size=3.7, label_size=4.25,
+            lw=0.80, shade=True, palette=C.FULL_COLOR,
+            box_labels=True, label_colors=lbl_cols_b, favor_fills=True)
 
     cv.text(1624, 392, "Public affective & mental health benchmarks (15 tasks; *MAE inverted)", fontsize=6.1, weight="bold")
-    ax_c = cv.ax(1151, 412, 2096, 1035)
+    ax_c = cv.ax(1110, 404, 2138, 1028)
     series_c = {m: [_ord_metric(m, t) for _, t in ORD_15] for m in C.MODELS_FULL}
     inv_c = [C.TASKS[t]["task_type"] == "regression" for _, t in ORD_15]
     fmts_c = [("{:.2f}" if t != "AVEC2014-PHQ" else "{:.1f}") if is_reg else "{:.1f}"
               for (_, t), is_reg in zip(ORD_15, inv_c)]
-    C.radar(ax_c, [lbl for lbl, _ in ORD_15], series_c, n_rings=6, r0=0.0,
-            label_pad=1.26, tick_fmt=fmts_c, tick_size=3.6, label_size=4.6,
-            fill_alpha=0.0, lw=0.80, shade=True, palette=C.FULL_COLOR, invert=inv_c)
+    # Domain-coded outer pill borders: Emotion Cls & Open-set (gold), Intensity/Dim Reg (blue), AVEC PHQ (coral)
+    lbl_cols_c = [C.UNI["coral_deep"] if t == "AVEC2014-PHQ"
+                  else (C.UNI["aqua_deep"] if is_reg else C.UNI["peach_deep"])
+                  for (_, t), is_reg in zip(ORD_15, inv_c)]
+    C.radar(ax_c, [lbl for lbl, _ in ORD_15], series_c, n_rings=5, r0=0.0,
+            label_pad=1.28, tick_fmt=fmts_c, tick_size=3.55, label_size=4.05,
+            lw=0.80, shade=True, palette=C.FULL_COLOR, invert=inv_c,
+            box_labels=True, label_colors=lbl_cols_c, favor_fills=True)
 
-    # Shared full-width 2 x 8 hollow legend under b & c
-    C.centered_legend(cv, 1088, 1074, C.MODELS_FULL, [8, 8], hollow=True, size=5.2, dy=33,
-                      handlelength=1.05, handleheight=1.05, columnspacing=1.2, handletextpad=0.38,
-                      palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
+    # Shared 3-row modality-grouped legend under b & c (EXACT Fig. 1 E style!)
+    C.modality_3row_legend(cv, 1088, 1054, size=4.85, dy=25, palette=C.FULL_COLOR, alias=C.FULL_ALIAS)
 
     # Row 3 (d, e, f): 3-column per-task scatter distributions (13 + 8 + 7 = 28 core tasks)
     from scipy.stats import wilcoxon
@@ -149,7 +155,7 @@ def main():
         ax = cv.ax(x0, y0, x1, y1)
         yerr = C.boot_yerr(C.MODELS_FULL, task_id, "accuracy", scale=100.0) if task_id else None
         lo, hi, _ = C.bars(ax, C.MODELS_FULL, vals, fmt="{:.2f}", ec="auto", lw=0.35, size=3.65,
-                           palette=C.FULL_COLOR, yerr=yerr, hatch_by_modality=True)
+                           palette=C.FULL_COLOR, yerr=yerr, hatch_by_modality=True, favor_reflines=True)
         if task_id:
             base_idx = [i for i, m in enumerate(C.MODELS_FULL) if not m.startswith("FaVoR") and np.isfinite(vals[i])]
             if base_idx:

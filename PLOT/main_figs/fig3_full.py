@@ -259,6 +259,8 @@ def grouped_bars(cv, rect, hdr_y, tasks, ylim, ylabel=True):
         C.bar_values(ax, xs, C.MODELS_FULL, vals, lo, hi, fmt="{:.2f}", width=1.0,
                      size=3.2, ec="auto", lw=0.35, palette=C.FULL_COLOR, yerr=yerr,
                      hatch_by_modality=True)
+        C.draw_favor_reflines(ax, C.MODELS_FULL, vals, float(xs[0]) - 0.5, float(xs[-1]) + 0.5,
+                              palette=C.FULL_COLOR, lw=0.58, zorder=3.15)
         base_idx = [i for i, m in enumerate(C.MODELS_FULL) if not m.startswith("FaVoR") and np.isfinite(vals[i])]
         if base_idx:
             best_i = max(base_idx, key=lambda i: vals[i])

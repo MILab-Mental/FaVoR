@@ -41,7 +41,7 @@ PAL = {
     "v": U["peach_deep"],        # Deep Amber-Gold (Video)
     "a": U["aqua_deep"],         # Deep Sky-Blue (Audio)
     "green": U["coral_deep"],    # Deep Coral-Pink (Secondary)
-    "purple": U["lavender_deep"],# Soft lavender
+    "purple": C.C3,              # Medium lavender (#9A96C9) distinct from va (#6961A4)
     "sky": U["aqua_mid"],        # Mid aqua
     "gold": U["butter_deep"],    # Warm butter-gold
     "unfreeze": "#666666",
