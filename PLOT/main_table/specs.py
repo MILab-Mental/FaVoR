@@ -12,7 +12,7 @@ from typing import Optional
 ROOT = Path(__file__).resolve().parents[2]
 BASELINES_FT = ROOT / "OUTPUT/baselines/finetune"
 FAVORS_ROOT = ROOT / "OUTPUT/favors"
-RESULTS_ROOT = ROOT / "OUTPUT/figs/结果图表"
+RESULTS_ROOT = ROOT / "OUTPUT/figs/参考/本地素材/结果图表"
 RESULTS_ALL_CSV = FAVORS_ROOT / "results_all.csv"
 OUT_ROOT = ROOT / "OUTPUT/figs/主表"
 
@@ -287,9 +287,9 @@ def resolve_prediction(model: ModelSpec, task: TaskSpec) -> Optional[ResolvedPre
         return ResolvedPred(p, route_note=exp) if p.is_file() else None
 
     if model.key == "favor_v":
-        p_new = FAVORS_ROOT / "finetune/video/formal_3ep_lr15e6" / task.name / "logs/eval_best_predict.csv"
+        p_new = FAVORS_ROOT / "finetune/video/v2_bal_bs256_lr5e6_step-10000" / task.name / "logs/eval_best_predict.csv"
         if p_new.is_file():
-            return ResolvedPred(p_new, route_note="formal_3ep_lr15e6")
+            return ResolvedPred(p_new, route_note="v2_bal_bs256_lr5e6_step-10000")
         if task.scope == "mental":
             exp = "instance-sentences8"
         elif task.task_type == "regression":

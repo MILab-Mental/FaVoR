@@ -45,7 +45,7 @@ import fig4_full as F4  # noqa: E402
 
 OUT_DIR = ROOT / "OUTPUT/figs/主图"
 ELEM_DIR = OUT_DIR / "元素"
-LOCAL_MAT = ROOT / "OUTPUT/figs/本地素材/素材"
+LOCAL_MAT = ROOT / "OUTPUT/figs/参考/本地素材/素材"
 INTERP_DIR = ROOT / "OUTPUT/interpretability"
 GEN_DIR = ROOT / "ai_cache/ed2_gen"
 PREV_DIR = ROOT / "ai_cache/fig1_ed2_preview"

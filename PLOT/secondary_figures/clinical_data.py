@@ -33,8 +33,8 @@ if str(ROOT) not in sys.path:
 
 from PLOT.main_table.specs import MODEL_BY_KEY, TASK_BY_NAME, resolve_prediction
 
-RAW_XLSX = ROOT / "OUTPUT/figs/采集表/0922采集数据.xlsx"
-LABELED_CSV = ROOT / "OUTPUT/figs/采集表/0922采集数据_已打标签.csv"
+RAW_XLSX = ROOT / "OUTPUT/figs/参考/本地素材/采集表/0922采集数据.xlsx"
+LABELED_CSV = ROOT / "OUTPUT/figs/参考/本地素材/采集表/0922采集数据_已打标签.csv"
 INTERP_NPZ = ROOT / "OUTPUT/interpretability/clinical_explain_v2_30k.npz"
 
 SOURCE_MAP = {

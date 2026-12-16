@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
 from utils.finetune_catalog import mental_core_tasks, read_tasks
 
 DEFAULT_CSV = ROOT / "OUTPUT/favors/results_all.csv"
-DEFAULT_OUT_DIR = ROOT / "OUTPUT/figs/对比图"
+DEFAULT_OUT_DIR = ROOT / "OUTPUT/figs/归档/对比图"
 
 # Unified color.md palette
 COLOR_FAVOR = {"VA": "#ED66A4", "A": "#8690C2", "V": "#F59E42"}

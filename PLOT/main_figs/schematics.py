@@ -14,7 +14,7 @@ from PIL import Image
 
 import common as C
 
-LOCAL_MAT = C.ROOT / "OUTPUT/figs/本地素材/素材"
+LOCAL_MAT = C.ROOT / "OUTPUT/figs/参考/本地素材/素材"
 DEMO_NPZ = C.ROOT / "OUTPUT/interpretability/open_demo_assets.npz"
 FACE68_JSON = C.ROOT / "OUTPUT/interpretability/mean_face68_patch7.json"
 

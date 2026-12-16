@@ -13,7 +13,7 @@ Layout:
   - Rows (32 baselines + 9 FaVoR = 41 rows):
         32 competing baselines (13 Audio + 11 Video + 8 AV, route = direct / continued-pretrained / scratch-pretrained)
         + FaVoR (A) [formal_3ep_lr5e6]
-        + FaVoR (V) [formal_3ep_lr15e6]
+        + FaVoR (V) [v2_bal_bs256_lr5e6_step-10000]
         + 7 FaVoR (VA) routes [anxiety-best, depression-best, total-best, v2_core, v2_leakctrl, v2_p2_30k, v2_p2_30k_opt]
 """
 from __future__ import annotations
@@ -234,7 +234,7 @@ def _resolve_favor_pred_csv(model_name: str, route: str, task: str) -> Path | No
         return p if p.is_file() else None
 
     if model_name == "FaVoR (V)":
-        p_new = FAVORS_ROOT / "finetune/video/formal_3ep_lr15e6" / task / "logs/eval_best_predict.csv"
+        p_new = FAVORS_ROOT / "finetune/video/v2_bal_bs256_lr5e6_step-10000" / task / "logs/eval_best_predict.csv"
         if p_new.is_file():
             return p_new
         exp = "instance-sentences8" if mental else (
@@ -304,7 +304,7 @@ def _row_specs() -> list[tuple[str, str, str | None, str, str]]:
         specs.append((disp, m.bl_route, m.key, m.bl_dir, m.bl_route))
     # 9 FaVoR rows
     specs.append(("FaVoR (A)", "formal_3ep_lr5e6", "favor_a", "", ""))
-    specs.append(("FaVoR (V)", "formal_3ep_lr15e6", "favor_v", "", ""))
+    specs.append(("FaVoR (V)", "v2_bal_bs256_lr5e6_step-10000", "favor_v", "", ""))
     for r in FAVOR_VA_ROUTES:
         specs.append(("FaVoR (VA)", r, None, "", ""))
     return specs

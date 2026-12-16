@@ -14,7 +14,7 @@ from pptx.util import Inches, Pt
 
 ROOT = Path(__file__).resolve().parents[2]
 ELEM_DIR = ROOT / "OUTPUT/figs/主图/元素"
-LOCAL_MAT = ROOT / "OUTPUT/figs/本地素材/素材"
+LOCAL_MAT = ROOT / "OUTPUT/figs/参考/本地素材/素材"
 OUT_PPTX = ELEM_DIR / "FaVoR_Schematics_Editable.pptx"
 
 FONT = "Arial"

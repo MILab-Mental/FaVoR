@@ -1,7 +1,7 @@
 """Comprehensive clinical behavioral interpretability analysis for FaVoR-VA (v2_p2_30k).
 
 Reads OUTPUT/interpretability/clinical_explain_v2_30k.npz, joins participant-level
-continuous clinical scales from OUTPUT/figs/采集表/0922采集数据.xlsx and held-out
+continuous clinical scales from OUTPUT/figs/参考/本地素材/采集表/0922采集数据.xlsx and held-out
 FaVoR (VA) risk probabilities from OUTPUT/favors/finetune/va/v2_30k/*/logs/eval_best_predict.csv,
 and computes:
   1. Model spatial-query orthogonality & 16-dim FACS fidelity vs 68-pt landmarks.
@@ -42,7 +42,7 @@ from sklearn.preprocessing import StandardScaler
 
 ROOT = Path(__file__).resolve().parents[2]
 NPZ_PATH = ROOT / "OUTPUT/interpretability/clinical_explain_v2_30k.npz"
-XLSX_PATH = ROOT / "OUTPUT/figs/采集表/0922采集数据.xlsx"
+XLSX_PATH = ROOT / "OUTPUT/figs/参考/本地素材/采集表/0922采集数据.xlsx"
 EVAL_DIR = ROOT / "OUTPUT/favors/finetune/va/v2_30k"
 OUT_DIR = ROOT / "OUTPUT/interpretability"
 
